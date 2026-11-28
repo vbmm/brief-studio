@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"briefstudio/web/internal/chatgpt"
+	"briefstudio/web/internal/modelapi"
 	"briefstudio/web/internal/schedule"
 )
 
@@ -63,7 +64,7 @@ func TestScheduleUsesExplicitAccountConsentAndCanBePaused(t *testing.T) {
 		t.Fatal("schedule accepted a missing ChatGPT account")
 	}
 	s.session = schedulingFixtureSession(t, s, "fixture-subject")
-	s.models = []chatgpt.Model{{ID: "fixture-model"}}
+	s.recacheModels(chatGPT, []modelapi.Model{{ID: "fixture-model"}})
 	withoutConsent := strings.Replace(authorized, `"consent":true`, `"consent":false`, 1)
 	if w := request(s, "POST", route, withoutConsent, cookie); w.Code != http.StatusBadRequest ||
 		!strings.Contains(w.Body.String(), "forfait ChatGPT") {
@@ -72,13 +73,14 @@ func TestScheduleUsesExplicitAccountConsentAndCanBePaused(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("rejected request wrote schedule")
 	}
-	if w := request(s, "POST", route, authorized, cookie); w.Code != http.StatusOK ||
+	explicitChatGPT := strings.Replace(authorized, `"model":`, `"provider":"chatgpt","model":`, 1)
+	if w := request(s, "POST", route, explicitChatGPT, cookie); w.Code != http.StatusOK ||
 		!strings.Contains(w.Body.String(), `"enabled":true`) || !strings.Contains(w.Body.String(), `"next":`) ||
 		strings.Contains(w.Body.String(), s.session.ScheduleOwner()) || strings.Contains(w.Body.String(), "fixture_refresh") {
 		t.Fatalf("schedule was not safely enabled: %d", w.Code)
 	}
 	reloaded, err := schedule.Open(path, time.Now())
-	if err != nil || !reloaded.State().Config.Enabled || reloaded.State().Config.Owner != s.session.ScheduleOwner() {
+	if err != nil || !reloaded.State().Config.Enabled || reloaded.State().Config.Owner != s.session.ScheduleOwner() || reloaded.State().Config.Provider != "" {
 		t.Fatalf("restored schedule is not bound to its originating account: %v", err)
 	}
 	s.schedule = reloaded

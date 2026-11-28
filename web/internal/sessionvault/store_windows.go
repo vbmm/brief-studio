@@ -13,6 +13,9 @@ import (
 
 const (
 	windowsSessionFile    = ".chatgpt-session.dpapi"
+	windowsModelKeysFile  = ".model-keys.dpapi"
+	windowsSessionPurpose = "Brief Studio Web ChatGPT session v1"
+	windowsModelPurpose   = "Brief Studio Web Model API keys v1"
 	maxWindowsSealedBytes = maxRecordBytes + (64 << 10)
 	cryptProtectNoUI      = 0x1
 	moveFileReplace       = 0x1
@@ -29,11 +32,20 @@ var (
 
 type windowsStore struct {
 	path      string
+	purpose   string
 	protect   *syscall.LazyProc
 	unprotect *syscall.LazyProc
 }
 
 func openStore(profileDir string) (Store, error) {
+	return openWindowsStore(profileDir, windowsSessionFile, windowsSessionPurpose)
+}
+
+func openModelStore(profileDir string) (Store, error) {
+	return openWindowsStore(profileDir, windowsModelKeysFile, windowsModelPurpose)
+}
+
+func openWindowsStore(profileDir, filename, purpose string) (Store, error) {
 	if windowsSystemDirectory.Find() != nil || windowsMoveFile.Find() != nil {
 		return nil, ErrUnavailable
 	}
@@ -48,7 +60,7 @@ func openStore(profileDir string) (Store, error) {
 	if protect.Find() != nil || unprotect.Find() != nil {
 		return nil, ErrUnavailable
 	}
-	return &windowsStore{filepath.Join(profileDir, windowsSessionFile), protect, unprotect}, nil
+	return &windowsStore{path: filepath.Join(profileDir, filename), purpose: purpose, protect: protect, unprotect: unprotect}, nil
 }
 
 func lockProfile(profileDir string) (io.Closer, error) {
@@ -86,19 +98,20 @@ func (store *windowsStore) Load() ([]byte, error) {
 	if err != nil || len(sealed) == 0 || len(sealed) > maxWindowsSealedBytes {
 		return nil, ErrUnavailable
 	}
-	return transformWindowsBlob(store.unprotect, sealed, maxRecordBytes)
+	return transformWindowsBlob(store.unprotect, store.purpose, sealed, maxRecordBytes)
 }
 
 func (store *windowsStore) Save(record []byte) error {
 	if len(record) == 0 || len(record) > maxRecordBytes {
 		return ErrUnavailable
 	}
-	sealed, err := transformWindowsBlob(store.protect, record, maxWindowsSealedBytes)
+	sealed, err := transformWindowsBlob(store.protect, store.purpose, record, maxWindowsSealedBytes)
 	if err != nil {
 		return err
 	}
 	// Stage only ciphertext, in the destination directory on the same volume.
-	temporary, err := os.CreateTemp(filepath.Dir(store.path), ".chatgpt-session-staging-*")
+	stagingPattern := strings.TrimSuffix(filepath.Base(store.path), ".dpapi") + "-staging-*"
+	temporary, err := os.CreateTemp(filepath.Dir(store.path), stagingPattern)
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -136,10 +149,10 @@ type windowsDataBlob struct {
 	data *byte
 }
 
-func transformWindowsBlob(proc *syscall.LazyProc, input []byte, limit int) ([]byte, error) {
+func transformWindowsBlob(proc *syscall.LazyProc, purpose string, input []byte, limit int) ([]byte, error) {
 	// Match both DPAPI operations' DATA_BLOB arguments. No machine scope flag
 	// is set, so only the current Windows user can restore the record.
-	namespace := []byte("Brief Studio Web ChatGPT session v1")
+	namespace := []byte(purpose)
 	in := windowsDataBlob{uint32(len(input)), &input[0]}
 	entropy := windowsDataBlob{uint32(len(namespace)), &namespace[0]}
 	var out windowsDataBlob

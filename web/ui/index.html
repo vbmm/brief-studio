@@ -15,7 +15,7 @@
       <div class="bar-actions">
         <button class="button bar-account" id="sources-button" type="button" disabled>Sources</button>
         <button class="button bar-account" id="schedule-button" type="button" disabled>Planification</button>
-        <button class="button bar-account" id="account-button" type="button" disabled>Compte ChatGPT</button>
+        <button class="button bar-account" id="account-button" type="button" disabled>Connexions IA</button>
         <button class="button new-button" id="new-button" type="button" disabled><span aria-hidden="true">+</span> Nouveau brief</button>
       </div>
     </div>
@@ -64,13 +64,18 @@
     <div class="dialog-content">
       <h2 id="composer-title">Nouveau brief</h2>
       <p id="composer-status" class="notice" role="status" aria-live="polite" hidden></p>
-      <p id="needs-account" hidden>Connecte ton compte ChatGPT pour générer une lecture de marché NQ / ES.</p>
+      <button class="button button-secondary" id="composer-model-retry" type="button" hidden>Recharger les modèles</button>
+      <p id="needs-account" hidden>Connecte ChatGPT ou ajoute une clé Claude ou Gemini pour générer un brief.</p>
       <form method="post" action="/auth/start" id="composer-signin" hidden>
         <button class="button button-primary" id="composer-connect" type="submit">Continuer avec ChatGPT</button>
       </form>
       <form id="generator" hidden>
+        <div class="field" id="provider-field">
+          <label for="provider-picker">Fournisseur IA</label>
+          <select id="provider-picker" name="provider" required></select>
+        </div>
         <div class="field" id="model-field">
-          <label for="model-picker">Modèle ChatGPT</label>
+          <label for="model-picker">Modèle</label>
           <select id="model-picker" name="model" required></select>
         </div>
         <div class="field">
@@ -90,7 +95,7 @@
           <label for="source-url">Lien de la source <span>· facultatif</span></label>
           <input id="source-url" name="sourceURL" type="url" maxlength="2048" placeholder="https://…">
         </div>
-        <p class="fine-print" id="note-privacy">La note est transmise à OpenAI et incluse dans le brief exporté.</p>
+        <p class="fine-print" id="note-privacy"></p>
         <div class="form-actions">
           <button class="button button-secondary" id="composer-close" type="button">Fermer</button>
           <button class="button button-primary" id="generate-button" type="submit">Générer</button>
@@ -98,6 +103,7 @@
       </form>
       <div class="form-actions" id="composer-cancel-actions">
         <button class="button button-secondary" id="composer-dismiss" type="button">Fermer</button>
+        <button class="button button-secondary" id="composer-connections" type="button" hidden>Gérer les connexions</button>
       </div>
     </div>
   </dialog>
@@ -113,7 +119,7 @@
             <h3 id="discord-title">Discord</h3>
             <span class="source-state" id="discord-state"></span>
           </div>
-          <p class="fine-print">Les extraits retenus sont transmis à OpenAI. Leurs liens peuvent figurer dans l’export HTML.</p>
+          <p class="fine-print">Pour un brief avec IA, les extraits retenus sont transmis au fournisseur choisi. Leurs liens peuvent figurer dans l’export HTML.</p>
           <div class="field">
             <label for="discord-target">Salon Discord</label>
             <input id="discord-target" type="text" maxlength="256" placeholder="ID ou lien du salon" autocomplete="off" spellcheck="false" autocapitalize="none" required>
@@ -182,7 +188,7 @@
               <button class="source-disconnect" id="market-remove" type="button" hidden>Retirer le fichier</button>
             </div>
           </div>
-          <p class="fine-print">Utilise une observation NQ=F ou ES=F et saisis les niveaux en points futures. Les données retenues sont transmises à OpenAI et figurent dans le brief exporté.</p>
+          <p class="fine-print">Utilise une observation NQ=F ou ES=F et saisis les niveaux en points futures. Les données retenues figurent dans l’export et sont transmises au fournisseur choisi si le brief utilise l’IA.</p>
           <p id="market-status" class="notice" role="status" aria-live="polite" hidden></p>
           <div class="market-public">
             <p class="fine-print"><strong>FlashAlpha</strong> · relevé différé de la séance précédente sur NQ et ES, consultable dans Brief Studio.</p>
@@ -230,7 +236,11 @@
             </select>
           </div>
           <div class="field">
-            <label for="schedule-model">Modèle ChatGPT</label>
+            <label for="schedule-provider">Fournisseur IA</label>
+            <select id="schedule-provider" required></select>
+          </div>
+          <div class="field">
+            <label for="schedule-model">Modèle</label>
             <select id="schedule-model" required></select>
           </div>
           <div class="field">
@@ -243,12 +253,13 @@
           </div>
           <label class="schedule-consent">
             <input id="schedule-consent" type="checkbox" required autocomplete="off">
-            <span>J’autorise la génération récurrente avec mon forfait ChatGPT et les sources actives. Si elle est configurée, l’API X peut débiter des crédits.</span>
+            <span id="schedule-consent-description">J’autorise la génération récurrente avec le fournisseur choisi et les sources actives. Les API configurées peuvent entraîner des frais.</span>
           </label>
         </fieldset>
       </form>
       <div class="form-actions">
         <button class="button button-secondary" id="schedule-close" type="button">Fermer</button>
+        <button class="button button-secondary" id="schedule-model-retry" type="button" hidden>Recharger les modèles</button>
         <button class="button button-secondary" id="schedule-pause" type="button" hidden>Mettre en pause</button>
         <button class="button button-primary" id="schedule-save" form="schedule-form" type="submit" hidden disabled>Enregistrer et activer</button>
       </div>
@@ -257,17 +268,58 @@
 
   <dialog id="account" aria-labelledby="account-title">
     <div class="dialog-content">
-      <h2 id="account-title">Compte ChatGPT</h2>
-      <p id="account-identity"></p>
-      <p class="fine-print" id="account-persistence" hidden></p>
-      <p class="notice" id="account-status" role="status" aria-live="polite" hidden></p>
-      <form method="post" action="/auth/start" id="account-signin" hidden>
-        <button class="button button-primary" id="account-connect" type="submit">Continuer avec ChatGPT</button>
-      </form>
+      <h2 id="account-title">Connexions IA</h2>
+      <section class="account-chatgpt" aria-labelledby="account-chatgpt-title">
+        <h3 id="account-chatgpt-title">ChatGPT</h3>
+        <p id="account-identity"></p>
+        <p class="fine-print" id="account-persistence" hidden></p>
+        <p class="notice" id="account-status" role="status" aria-live="polite" hidden></p>
+        <form method="post" action="/auth/start" id="account-signin" hidden>
+          <button class="button button-primary" id="account-connect" type="submit">Continuer avec ChatGPT</button>
+        </form>
+        <div class="source-actions">
+          <button class="button button-secondary" id="account-remember" type="button" hidden>Ressayer la sauvegarde</button>
+          <button class="button button-secondary" id="signout-button" type="button" hidden>Déconnecter ChatGPT</button>
+        </div>
+      </section>
+      <p class="fine-print account-key-description">Les clés Claude et Gemini sont gardées dans le coffre système. L’utilisation de ces API peut entraîner des frais.</p>
+      <p class="notice" id="model-key-vault-warning" role="status" hidden>Le coffre système est indisponible sur ce profil.</p>
+      <div class="account-provider-grid">
+        <form class="source-form" id="model-key-form-claude" aria-labelledby="account-claude-title" autocomplete="off">
+          <div class="source-heading">
+            <h3 id="account-claude-title">Claude</h3>
+            <span class="source-state" id="model-key-state-claude"></span>
+          </div>
+          <div class="field">
+            <label for="model-key-claude">Clé API Anthropic</label>
+            <input id="model-key-claude" type="password" maxlength="4096" autocomplete="off" autocapitalize="none" spellcheck="false" required disabled>
+            <a class="fine-print" href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Obtenir une clé Claude</a>
+          </div>
+          <div class="source-actions">
+            <button class="button button-secondary" id="model-key-save-claude" type="submit" disabled>Vérifier et enregistrer</button>
+            <button class="source-disconnect" id="model-key-remove-claude" type="button" aria-label="Retirer la clé Claude" hidden>Retirer la clé</button>
+          </div>
+          <p id="model-key-status-claude" class="notice" role="status" aria-live="polite" hidden></p>
+        </form>
+        <form class="source-form" id="model-key-form-gemini" aria-labelledby="account-gemini-title" autocomplete="off">
+          <div class="source-heading">
+            <h3 id="account-gemini-title">Gemini</h3>
+            <span class="source-state" id="model-key-state-gemini"></span>
+          </div>
+          <div class="field">
+            <label for="model-key-gemini">Clé API Google</label>
+            <input id="model-key-gemini" type="password" maxlength="4096" autocomplete="off" autocapitalize="none" spellcheck="false" required disabled>
+            <a class="fine-print" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Obtenir une clé Gemini</a>
+          </div>
+          <div class="source-actions">
+            <button class="button button-secondary" id="model-key-save-gemini" type="submit" disabled>Vérifier et enregistrer</button>
+            <button class="source-disconnect" id="model-key-remove-gemini" type="button" aria-label="Retirer la clé Gemini" hidden>Retirer la clé</button>
+          </div>
+          <p id="model-key-status-gemini" class="notice" role="status" aria-live="polite" hidden></p>
+        </form>
+      </div>
       <div class="form-actions">
         <button class="button button-secondary" id="account-close" type="button">Fermer</button>
-        <button class="button button-secondary" id="account-remember" type="button" hidden>Ressayer la sauvegarde</button>
-        <button class="button button-secondary" id="signout-button" type="button" hidden>Déconnecter</button>
       </div>
     </div>
   </dialog>

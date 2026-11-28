@@ -110,8 +110,15 @@ type keychainStore struct {
 	account string
 }
 
-// Open supplies the canonical profile path to both platform helpers.
 func openStore(profileDir string) (Store, error) {
+	return openKeychainStore(profileDir, "")
+}
+
+func openModelStore(profileDir string) (Store, error) {
+	return openKeychainStore(profileDir, ".model-keys")
+}
+
+func openKeychainStore(profileDir, accountSuffix string) (Store, error) {
 	cdhash := C.briefStudioCodeHash()
 	if cdhash == 0 {
 		return nil, fmt.Errorf("%w: cannot identify this Brief Studio executable", ErrUnavailable)
@@ -125,7 +132,7 @@ func openStore(profileDir string) (Store, error) {
 	// Ad hoc releases have per-build trust. A new build signs in to a new
 	// account namespace instead of widening the previous item's ACL.
 	profileHash := sha256.Sum256([]byte(profileDir))
-	return &keychainStore{account: hex.EncodeToString(profileHash[:]) + "." + hex.EncodeToString(code)}, nil
+	return &keychainStore{account: hex.EncodeToString(profileHash[:]) + "." + hex.EncodeToString(code) + accountSuffix}, nil
 }
 
 func lockProfile(profileDir string) (io.Closer, error) {

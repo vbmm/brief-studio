@@ -1,11 +1,21 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const shell = { account: null, selected: null, loadingBrief: 0, loadingModels: 0, generating: false, marketRecap: false };
+const shell = { account: null, selected: null, loadingBrief: 0, loadingModels: 0, generating: false,
+  marketRecap: false, composerProvider: "", composerModelsReady: false, loadingComposerCatalog: false };
 const labelDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short" });
 const textBytes = new TextEncoder();
 const idPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const sourceProviders = ["discord", "x"];
+const modelProviders = {
+  chatgpt: { name: "ChatGPT", operator: "OpenAI", usage: "ton forfait ChatGPT" },
+  claude: { name: "Claude", operator: "Anthropic", usage: "ton compte API Claude" },
+  gemini: { name: "Gemini", operator: "Google", usage: "ton compte API Gemini" },
+};
+const modelProviderIDs = Object.keys(modelProviders);
+const apiKeyProviders = ["claude", "gemini"];
+let accountRead = 0;
+let modelKeyBusy = "";
 const sourceSettings = {};
 const busySources = new Set();
 const xSnapshotLimit = 16 * 1024;
@@ -18,6 +28,8 @@ let scheduleVisit = 0;
 let scheduleSaving = false;
 let scheduleState;
 let scheduleModelsReady = false;
+let scheduleLoadingCatalog = false;
+let scheduleModelRead = 0;
 let scheduleBriefId = "";
 
 class APIError extends Error {
@@ -300,10 +312,121 @@ async function refreshArchive() {
   return first;
 }
 
+function eligibleProviders(state) {
+  return modelProviderIDs.filter((provider) => provider === "chatgpt"
+    ? state?.connected === true && state?.profile?.canUsePlan === true
+    : state?.modelProviders?.[provider]?.configured === true);
+}
+
+function option(label, value) {
+  const item = node("option", label);
+  item.value = value;
+  return item;
+}
+
+function fillProviders(picker, available, requested) {
+  const choices = available.map((id) => option(modelProviders[id].name, id));
+  if (requested && !available.includes(requested)) {
+    const unavailable = option(modelProviders[requested].name + " · connexion requise", requested);
+    unavailable.disabled = true;
+    choices.unshift(unavailable);
+  }
+  picker.replaceChildren(...choices);
+  picker.value = requested || available[0] || "";
+}
+
+async function modelChoices(provider) {
+  const models = await api("/api/models?provider=" + encodeURIComponent(provider));
+  const choices = Array.isArray(models) ? models.filter(
+    (model) => typeof model?.id === "string" && model.id.trim() && model.id.length < 160
+      && typeof model.displayName === "string" && model.displayName.trim()
+  ) : [];
+  if (!choices.length) throw new Error("Aucun modèle disponible pour " + modelProviders[provider].name + ".");
+  return choices;
+}
+
+function fillModels(picker, choices, selected, requireSelection = false) {
+  const options = choices.map((choice) => option(choice.displayName.slice(0, 150), choice.id));
+  const present = choices.some((choice) => choice.id === selected);
+  if (selected && !present && requireSelection) options.unshift(option("Choisir un modèle", ""));
+  picker.replaceChildren(...options);
+  if (present) picker.value = selected;
+  return present;
+}
+
+function modelKeyControls() {
+  const available = shell.account?.modelKeyVaultAvailable === true;
+  $("model-key-vault-warning").hidden = available;
+  $("account-close").disabled = Boolean(modelKeyBusy);
+  for (const provider of apiKeyProviders) {
+    const configured = shell.account?.modelProviders?.[provider]?.configured === true;
+    const indicator = $(`model-key-state-${provider}`);
+    indicator.textContent = configured ? "Clé enregistrée" : "Non configuré";
+    indicator.dataset.active = String(configured);
+    $(`model-key-${provider}`).disabled = !available || Boolean(modelKeyBusy);
+    const save = $(`model-key-save-${provider}`);
+    save.disabled = !available || Boolean(modelKeyBusy);
+    save.textContent = configured ? "Vérifier et remplacer" : "Vérifier et enregistrer";
+    const remove = $(`model-key-remove-${provider}`);
+    remove.hidden = !configured;
+    remove.disabled = !available || Boolean(modelKeyBusy);
+    $(`model-key-form-${provider}`).setAttribute("aria-busy", String(modelKeyBusy === provider));
+  }
+}
+
+function forgetModelKeys() {
+  for (const provider of apiKeyProviders) $(`model-key-${provider}`).value = "";
+}
+
+function openAccount() {
+  const attempt = ++accountRead;
+  const dialog = $("account");
+  forgetModelKeys();
+  status("account-status");
+  for (const provider of apiKeyProviders) status(`model-key-status-${provider}`);
+  modelKeyControls();
+  dialog.showModal();
+  void api("/api/state").then((state) => {
+    if (dialog.open && attempt === accountRead) syncAccount(state);
+  }).catch((error) => {
+    if (dialog.open && attempt === accountRead) status("account-status", errorMessage(error), "error");
+  });
+}
+
+async function changeModelKey(provider, remove = false) {
+  if (modelKeyBusy || shell.account?.modelKeyVaultAvailable !== true) return;
+  const input = $(`model-key-${provider}`);
+  const key = remove ? "" : input.value.trim();
+  const statusID = `model-key-status-${provider}`;
+  if (!remove && (!key || key.length > 4096)) {
+    status(statusID, "Saisis une clé API valide.", "error");
+    return;
+  }
+  input.value = "";
+  ++accountRead;
+  modelKeyBusy = provider;
+  modelKeyControls();
+  status(statusID, remove ? "Retrait de la clé…" : "Vérification du catalogue…");
+  try {
+    syncAccount(await api("/api/model-keys/" + provider, "POST", { key }));
+    status(statusID, remove ? "Clé retirée." : "Clé vérifiée et enregistrée.");
+  } catch (error) {
+    // Key operations may surface provider failures. Avoid echoing their diagnostics.
+    const message = error?.status === 400 || error?.status === 401 || error?.status === 403 || error?.status === 422
+      ? "Vérifie cette clé et les permissions du compte API."
+      : error?.status === 429 ? "Limite de l’API atteinte. Réessaie plus tard."
+        : remove ? "La clé n’a pas pu être retirée." : "La clé n’a pas pu être vérifiée ou enregistrée.";
+    status(statusID, message, "error");
+  } finally {
+    modelKeyBusy = "";
+    modelKeyControls();
+    input.focus();
+  }
+}
+
 function syncAccount(state) {
   shell.account = state;
   const identity = state.profile?.name || state.profile?.email || "Compte ChatGPT";
-  $("account-button").textContent = state.connected ? String(identity).slice(0, 64) : "Compte ChatGPT";
   $("account-identity").textContent = state.connected
     ? String(state.profile?.email || identity).slice(0, 250)
     : state.hasAccount
@@ -322,12 +445,11 @@ function syncAccount(state) {
   const signinLabel = reconnect ? "Reconnecter ChatGPT" : "Continuer avec ChatGPT";
   $("account-connect").textContent = signinLabel;
   $("composer-connect").textContent = signinLabel;
-  $("needs-account").textContent = reconnect ? "Reconnecte ton compte ChatGPT pour générer un brief."
-    : "Connecte ton compte ChatGPT pour générer une lecture de marché NQ / ES.";
   $("account-signin").hidden = state.connected === true;
   $("account-remember").hidden = state.canRetryRemember !== true;
   $("signout-button").hidden = state.hasAccount !== true;
   $("version").textContent = typeof state.version === "string" ? "v" + state.version : "";
+  modelKeyControls();
 }
 
 async function start() {
@@ -369,12 +491,15 @@ async function start() {
 async function openComposer() {
   const attempt = ++shell.loadingModels;
   const dialog = $("composer");
-  const picker = $("model-picker");
   shell.marketRecap = false;
+  shell.composerModelsReady = false;
+  shell.loadingComposerCatalog = false;
+  $("composer-model-retry").hidden = true;
   $("generator").hidden = true;
   $("composer-cancel-actions").hidden = false;
   $("needs-account").hidden = true;
   $("composer-signin").hidden = true;
+  $("composer-connections").hidden = true;
   status("composer-status", "Vérification de la séance…");
   dialog.showModal();
   try {
@@ -384,83 +509,120 @@ async function openComposer() {
     const recap = state.marketClosed === true;
     shell.marketRecap = recap;
     $("model-field").hidden = recap;
-    picker.disabled = recap;
+    $("provider-field").hidden = recap;
+    $("provider-picker").disabled = recap;
     $("generate-button").textContent = recap ? "Générer la synthèse" : "Générer";
-    $("note-privacy").textContent = recap
-      ? "La note est conservée dans la synthèse et son export."
-      : "La note est transmise à OpenAI et incluse dans le brief exporté.";
-    if (!recap && !state.connected) {
-      $("needs-account").hidden = false;
-      $("composer-signin").hidden = false;
+    const providers = eligibleProviders(state);
+    if (!recap && providers.length === 0) {
+      showComposerConnections();
       status("composer-status");
-      return;
-    }
-    if (!recap && state.profile?.canUsePlan !== true) {
-      status("composer-status", "Ce compte ChatGPT n’autorise pas la génération dans Brief Studio.", "error");
       return;
     }
     $("gex-mode").value = "without";
     showGexCoverage();
     void refreshMarketSnapshot().catch(() => {});
+    $("generator").hidden = false;
+    $("composer-cancel-actions").hidden = true;
     if (recap) {
-      $("generator").hidden = false;
-      $("composer-cancel-actions").hidden = true;
+      $("note-privacy").textContent = "La note reste dans la synthèse locale et son export.";
+      composerControls();
       status("composer-status", "Marché fermé. La synthèse utilise les dernières observations vérifiées.");
       $("generate-button").focus();
       return;
     }
-    status("composer-status", "Chargement des modèles…");
-    const models = await api("/api/models");
-    if (!dialog.open || attempt !== shell.loadingModels) return;
-    const previous = picker.value;
-    const choices = Array.isArray(models) ? models.filter(
-      (model) => typeof model?.id === "string" && model.id.trim() && model.id.length < 160
-        && typeof model.displayName === "string" && model.displayName.trim()
-    ) : [];
-    if (!choices.length) throw new Error("Aucun modèle disponible pour ce compte ChatGPT.");
-    picker.replaceChildren(...choices.map((model) => {
-      const option = node("option", model.displayName.slice(0, 150));
-      option.value = model.id;
-      return option;
-    }));
-    if (choices.some((choice) => choice.id === previous)) picker.value = previous;
-    $("generator").hidden = false;
-    $("composer-cancel-actions").hidden = true;
-    $("model-picker").focus();
-    status("composer-status");
+    const preferred = providers.includes(shell.composerProvider) ? shell.composerProvider : providers[0];
+    fillProviders($("provider-picker"), providers, preferred);
+    $("provider-picker").focus();
+    await loadComposerModels();
   } catch (error) {
-    if (dialog.open && attempt === shell.loadingModels) await showComposerError(error);
+    if (dialog.open && attempt === shell.loadingModels) status("composer-status", errorMessage(error), "error");
   }
 }
 
-async function showComposerError(error) {
-  if (error.status === 401) {
+function showComposerConnections() {
+  $("generator").hidden = true;
+  $("needs-account").hidden = false;
+  $("composer-signin").hidden = shell.account?.connected === true;
+  $("composer-connections").hidden = false;
+  $("composer-cancel-actions").hidden = false;
+}
+
+function composerControls() {
+  $("provider-picker").disabled = shell.marketRecap || shell.loadingComposerCatalog || shell.generating;
+  $("model-picker").disabled = shell.marketRecap || !shell.composerModelsReady;
+  $("generate-button").disabled = shell.generating || (!shell.marketRecap && !shell.composerModelsReady);
+}
+
+async function loadComposerModels() {
+  const provider = $("provider-picker").value;
+  if (shell.loadingComposerCatalog || !eligibleProviders(shell.account).includes(provider)) return;
+  const attempt = ++shell.loadingModels;
+  const picker = $("model-picker");
+  const selected = shell.composerProvider === provider ? picker.value : "";
+  shell.composerProvider = provider;
+  shell.composerModelsReady = false;
+  shell.loadingComposerCatalog = true;
+  $("composer-model-retry").hidden = true;
+  composerControls();
+  const details = modelProviders[provider];
+  const billing = provider === "chatgpt" ? "" : " La facturation dépend de ton compte API.";
+  $("note-privacy").textContent = `Les observations, la note et les extraits de sources retenus sont transmis à ${details.operator}. La note figure dans l’export. La génération utilise ${details.usage}.` + billing;
+  const current = () => $("composer").open && attempt === shell.loadingModels;
+  status("composer-status", "Chargement des modèles…");
+  try {
+    const choices = await modelChoices(provider);
+    if (!current()) return;
+    fillModels(picker, choices, selected);
+    shell.composerModelsReady = true;
+    composerControls();
+    status("composer-status");
+  } catch (error) {
+    if (current()) {
+      await showComposerError(error, provider, attempt);
+      if (current() && eligibleProviders(shell.account).includes(provider)) $("composer-model-retry").hidden = false;
+    }
+  } finally {
+    if (current()) {
+      shell.loadingComposerCatalog = false;
+      composerControls();
+    }
+  }
+}
+
+async function showComposerError(error, provider, attempt = shell.loadingModels) {
+  if (error.status === 401 && provider === "chatgpt" && !shell.marketRecap) {
     try {
       const state = await api("/api/state");
+      if (!$("composer").open || attempt !== shell.loadingModels) return;
       syncAccount(state);
       if (!state.connected) {
-        $("generator").hidden = true;
-        $("needs-account").hidden = false;
-        $("composer-signin").hidden = false;
-        $("composer-cancel-actions").hidden = false;
+        const available = eligibleProviders(state);
+        shell.composerModelsReady = false;
+        if (available.length) {
+          fillProviders($("provider-picker"), available, "chatgpt");
+          composerControls();
+        } else {
+          showComposerConnections();
+        }
       }
     } catch {
       // Keep the original error if the local browser session also expired.
     }
   }
-  status("composer-status", errorMessage(error), "error");
+  if ($("composer").open && attempt === shell.loadingModels) status("composer-status", errorMessage(error), "error");
 }
 
 async function generate(event) {
   event.preventDefault();
   if (shell.generating) return;
   const marketRecap = shell.marketRecap;
+  const provider = marketRecap ? "chatgpt" : $("provider-picker").value;
   const model = marketRecap ? "" : $("model-picker").value;
   const note = $("note").value.trim();
   const sourceURL = $("source-url").value.trim();
   const gexMode = $("gex-mode").value;
-  if (!marketRecap && !model) {
-    status("composer-status", "Choisis un modèle ChatGPT.", "error");
+  if (!marketRecap && (!shell.composerModelsReady || !model || !eligibleProviders(shell.account).includes(provider))) {
+    status("composer-status", "Choisis un fournisseur et un modèle disponibles.", "error");
     return;
   }
   if (textBytes.encode(note).length > 4000) {
@@ -477,7 +639,7 @@ async function generate(event) {
   $("generator").setAttribute("aria-busy", "true");
   status("composer-status", marketRecap ? "Préparation de la synthèse…" : "Collecte des données et rédaction du brief…");
   try {
-    const result = await api("/api/generate", "POST", { model, note, sourceURL, gexMode, marketRecap });
+    const result = await api("/api/generate", "POST", { provider, model, note, sourceURL, gexMode, marketRecap });
     ++shell.loadingBrief;
     ownBrief(result?.id, result?.document);
     $("note").value = "";
@@ -491,12 +653,13 @@ async function generate(event) {
       status("notice", errorMessage(error), "error");
     }
   } catch (error) {
-    await showComposerError(error);
+    await showComposerError(error, provider);
     if (gexMode === "with" && error?.status === 422) void refreshMarketSnapshot().catch(() => {});
   } finally {
     shell.generating = false;
     $("generator").removeAttribute("aria-busy");
     for (const control of controls) control.disabled = false;
+    composerControls();
   }
 }
 
@@ -713,13 +876,21 @@ function readSchedule(value) {
       || typeof value.canEnable !== "boolean" || typeof value.needsConsent !== "boolean") {
     throw new Error("L’état de la planification ne peut pas être affiché.");
   }
-  return { config, canEnable: value.canEnable, needsConsent: value.needsConsent, next: value.next, last: value.last };
+  const provider = config.provider || "";
+  if (provider && !modelProviderIDs.includes(provider)) throw new Error("Fournisseur de planification non reconnu.");
+  const available = Array.isArray(value.availableProviders)
+    ? modelProviderIDs.filter((id) => value.availableProviders.includes(id))
+    : value.canEnable ? ["chatgpt"] : [];
+  return { config: { ...config, provider }, available, canEnable: value.canEnable,
+    needsConsent: value.needsConsent, next: value.next, last: value.last };
 }
 
 function scheduleControls() {
   const available = scheduleState?.canEnable === true;
   $("schedule-form").hidden = !available;
-  $("schedule-fields").disabled = scheduleSaving || !scheduleModelsReady;
+  $("schedule-fields").disabled = scheduleSaving;
+  $("schedule-provider").disabled = scheduleLoadingCatalog;
+  $("schedule-model").disabled = scheduleSaving || !scheduleModelsReady;
   $("schedule-save").hidden = !available;
   $("schedule-save").disabled = scheduleSaving || !scheduleModelsReady;
   $("schedule-pause").hidden = !scheduleState?.config.enabled;
@@ -728,15 +899,22 @@ function scheduleControls() {
   $("schedule").setAttribute("aria-busy", String(scheduleSaving));
 }
 
+function showScheduleConsent() {
+  const details = modelProviders[$("schedule-provider").value];
+  const usage = details ? " avec " + details.usage : " avec le fournisseur choisi";
+  const operator = details ? details.operator : "ce fournisseur";
+  $("schedule-consent-description").textContent = `J’autorise la génération récurrente${usage} et l’envoi des observations et des extraits retenus à ${operator}. Les API configurées, y compris X, peuvent entraîner des frais.`;
+}
+
 function showSchedule(next) {
   scheduleState = next;
   const { config, canEnable, needsConsent, last } = next;
   $("schedule-summary").hidden = false;
   $("schedule-state").textContent = config.enabled
-    ? needsConsent ? "Planification suspendue. Autorisation ChatGPT à renouveler."
-      : "Planification active"
+    ? needsConsent ? "Planification suspendue. Autorisation à renouveler."
+      : "Planification active · " + modelProviders[config.provider || "chatgpt"].name
     : "Planification en pause";
-  if (!canEnable) $("schedule-state").textContent += " · Connexion ChatGPT éligible requise pour l’activer.";
+  if (!canEnable) $("schedule-state").textContent += " · Configure un fournisseur dans Connexions IA.";
   const nextDate = scheduleDate(next.next, config.timeZone);
   $("schedule-next").textContent = nextDate ? `Prochain brief · ${nextDate}` : "";
   $("schedule-next").hidden = !nextDate;
@@ -757,7 +935,13 @@ function showSchedule(next) {
   $("schedule-days").value = config.weekdaysOnly ? "weekdays" : "daily";
   $("schedule-gex").value = config.gexMode || "without";
   $("schedule-consent").checked = false;
+  const picker = $("schedule-provider");
+  const fallback = next.available.includes(picker.value) ? picker.value : next.available[0];
+  const selected = config.provider || (config.enabled || config.model ? "chatgpt" : fallback);
+  if (selected !== picker.value) scheduleModelsReady = false;
+  fillProviders(picker, next.available, selected);
   if (scheduleModelsReady && config.model) $("schedule-model").value = config.model;
+  showScheduleConsent();
   scheduleControls();
 }
 
@@ -766,6 +950,8 @@ async function openSchedule() {
   const dialog = $("schedule");
   scheduleState = undefined;
   scheduleModelsReady = false;
+  scheduleLoadingCatalog = false;
+  $("schedule-model-retry").hidden = true;
   scheduleBriefId = "";
   $("schedule-summary").hidden = true;
   $("schedule-consent").checked = false;
@@ -781,37 +967,55 @@ async function openSchedule() {
       status("schedule-status");
       return;
     }
-    status("schedule-status", "Chargement des modèles…");
-    const models = await api("/api/models");
-    if (!dialog.open || visit !== scheduleVisit || !scheduleState?.canEnable) return;
-    const choices = Array.isArray(models) ? models.filter(
-      (model) => typeof model?.id === "string" && model.id.trim() && model.id.length < 160
-        && typeof model.displayName === "string" && model.displayName.trim()
-    ) : [];
-    if (!choices.length) throw new Error("Aucun modèle disponible pour ce compte ChatGPT.");
-    const picker = $("schedule-model");
-    const model = scheduleState.config.model;
-    const priorModelAvailable = !model || choices.some((choice) => choice.id === model);
-    const options = choices.map((choice) => {
-      const option = node("option", choice.displayName.slice(0, 150));
-      option.value = choice.id;
-      return option;
-    });
-    if (!priorModelAvailable) {
-      const placeholder = node("option", "Choisir un modèle");
-      placeholder.value = "";
-      options.unshift(placeholder);
-    }
-    picker.replaceChildren(...options);
-    picker.value = priorModelAvailable ? model || choices[0].id : "";
-    scheduleModelsReady = true;
-    scheduleControls();
-    if (!scheduleSaving && current === scheduleState) {
-      status("schedule-status", priorModelAvailable ? "" : "Le modèle enregistré est indisponible. Choisis un modèle pour réactiver ce programme.", priorModelAvailable ? "info" : "error");
-    }
+    await loadScheduleModels();
   } catch (error) {
     if (dialog.open && visit === scheduleVisit && !scheduleSaving && current === scheduleState) {
       status("schedule-status", errorMessage(error), "error");
+    }
+  }
+}
+
+async function loadScheduleModels() {
+  if (scheduleLoadingCatalog) return;
+  const provider = $("schedule-provider").value;
+  const attempt = ++scheduleModelRead;
+  const visit = scheduleVisit;
+  const config = scheduleState?.config;
+  const current = () => $("schedule").open && visit === scheduleVisit && attempt === scheduleModelRead
+    && provider === $("schedule-provider").value;
+  scheduleModelsReady = false;
+  $("schedule-model-retry").hidden = true;
+  $("schedule-consent").checked = false;
+  $("schedule-model").replaceChildren();
+  showScheduleConsent();
+  scheduleControls();
+  if (!scheduleState?.available.includes(provider)) {
+    status("schedule-status", "Choisis un fournisseur connecté pour réactiver ce programme.");
+    return;
+  }
+  scheduleLoadingCatalog = true;
+  scheduleControls();
+  status("schedule-status", "Chargement des modèles…");
+  try {
+    const choices = await modelChoices(provider);
+    if (!current()) return;
+    const model = provider === (config.provider || "chatgpt") ? config.model : "";
+    const present = fillModels($("schedule-model"), choices, model, true);
+    scheduleModelsReady = true;
+    scheduleControls();
+    if (!scheduleSaving && config === scheduleState.config) {
+      status("schedule-status", model && !present
+        ? "Le modèle enregistré est indisponible. Choisis un modèle pour réactiver ce programme." : "", model && !present ? "error" : "info");
+    }
+  } catch (error) {
+    if (current() && !scheduleSaving && config === scheduleState.config) {
+      status("schedule-status", errorMessage(error), "error");
+      $("schedule-model-retry").hidden = false;
+    }
+  } finally {
+    if (current()) {
+      scheduleLoadingCatalog = false;
+      scheduleControls();
     }
   }
 }
@@ -823,6 +1027,7 @@ async function changeSchedule(enabled) {
     body.time = $("schedule-time").value;
     body.timeZone = $("schedule-zone").value.trim();
     body.weekdaysOnly = $("schedule-days").value === "weekdays";
+    body.provider = $("schedule-provider").value;
     body.model = $("schedule-model").value;
     body.gexMode = $("schedule-gex").value;
     body.consent = $("schedule-consent").checked;
@@ -830,8 +1035,9 @@ async function changeSchedule(enabled) {
       status("schedule-status", "Coche l’autorisation de génération récurrente pour activer ce programme.", "error");
       return;
     }
-    if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(body.time) || !body.model || !body.timeZone) {
-      status("schedule-status", "Choisis une heure, un fuseau horaire et un modèle.", "error");
+    if (!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(body.time) || !body.model || !body.timeZone
+        || !scheduleState.available.includes(body.provider)) {
+      status("schedule-status", "Choisis une heure, un fuseau horaire, un fournisseur et un modèle.", "error");
       return;
     }
     $("schedule-consent").checked = false;
@@ -1103,15 +1309,27 @@ $("composer-dismiss").addEventListener("click", () => $("composer").close());
 $("composer-close").addEventListener("click", () => $("composer").close());
 $("composer").addEventListener("cancel", (event) => { if (shell.generating) event.preventDefault(); });
 $("generator").addEventListener("submit", (event) => { void generate(event); });
+$("provider-picker").addEventListener("change", () => { void loadComposerModels(); });
+$("composer-model-retry").addEventListener("click", () => { void loadComposerModels(); });
 $("gex-mode").addEventListener("change", showGexCoverage);
-$("account-button").addEventListener("click", () => {
-  status("account-status");
-  $("account").showModal();
-  void api("/api/state").then(syncAccount).catch((error) => status("account-status", errorMessage(error), "error"));
+$("composer-connections").addEventListener("click", () => {
+  $("composer").close();
+  openAccount();
 });
+$("account-button").addEventListener("click", openAccount);
 $("account-close").addEventListener("click", () => $("account").close());
+$("account").addEventListener("cancel", (event) => { if (modelKeyBusy) event.preventDefault(); });
+$("account").addEventListener("close", forgetModelKeys);
 $("account-remember").addEventListener("click", () => { void rememberAccount(); });
 $("signout-button").addEventListener("click", () => { void signOut(); });
+for (const provider of apiKeyProviders) {
+  $(`model-key-form-${provider}`).addEventListener("submit", (event) => {
+    event.preventDefault();
+    void changeModelKey(provider);
+  });
+  $(`model-key-remove-${provider}`).addEventListener("click", () => { void changeModelKey(provider, true); });
+}
+window.addEventListener("pagehide", forgetModelKeys);
 $("updates-button").addEventListener("click", () => {
   $("updates-version").textContent = "Version installée " + (shell.account?.version || "inconnue");
   $("updates").showModal();
@@ -1126,6 +1344,8 @@ $("schedule-form").addEventListener("submit", (event) => {
   event.preventDefault();
   void changeSchedule(true);
 });
+$("schedule-provider").addEventListener("change", () => { void loadScheduleModels(); });
+$("schedule-model-retry").addEventListener("click", () => { void loadScheduleModels(); });
 $("schedule-pause").addEventListener("click", () => { void changeSchedule(false); });
 $("schedule-last-brief").addEventListener("click", () => {
   if (!scheduleBriefId || scheduleSaving) return;

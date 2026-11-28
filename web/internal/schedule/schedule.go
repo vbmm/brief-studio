@@ -22,6 +22,7 @@ type Config struct {
 	TimeZone     string `json:"timeZone"`
 	WeekdaysOnly bool   `json:"weekdaysOnly"`
 	Model        string `json:"model"`
+	Provider     string `json:"provider,omitempty"`
 	GEXMode      string `json:"gexMode"`
 	Owner        string `json:"owner,omitempty"`
 }
@@ -213,6 +214,11 @@ func validateConfig(config Config) error {
 	default:
 		return fmt.Errorf("%w: choisis un mode GEX valide.", ErrInvalidConfig)
 	}
+	switch config.Provider {
+	case "", "chatgpt", "claude", "gemini":
+	default:
+		return fmt.Errorf("%w: choisis un fournisseur IA valide.", ErrInvalidConfig)
+	}
 	if config.Enabled && config.GEXMode == "" {
 		return fmt.Errorf("%w: choisis un mode GEX.", ErrInvalidConfig)
 	}
@@ -220,7 +226,7 @@ func validateConfig(config Config) error {
 		return fmt.Errorf("%w: choisis un modèle valide.", ErrInvalidConfig)
 	}
 	if !validText(config.Owner, 256, config.Enabled) || strings.ContainsFunc(config.Owner, unicode.IsSpace) {
-		return fmt.Errorf("%w: autorise l’utilisation du compte ChatGPT actif.", ErrInvalidConfig)
+		return fmt.Errorf("%w: autorise l’utilisation du compte ou de la clé API active.", ErrInvalidConfig)
 	}
 	return nil
 }

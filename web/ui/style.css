@@ -166,6 +166,13 @@ dialog p { margin: 0 0 .85rem; }
 .schedule-grid { display: grid; grid-template-columns: minmax(6.5rem, 1fr) minmax(0, 2fr); gap: .75rem; }
 .schedule-consent { display: flex; gap: .55rem; align-items: baseline; color: var(--deep); font-size: .875rem; }
 .schedule-consent input { accent-color: var(--deep); flex: 0 0 auto; }
+#account { width: min(44rem, calc(100% - 2rem)); }
+.account-chatgpt { padding: .85rem 1rem; background: var(--rail); border-radius: 4px; }
+.account-chatgpt h3 { margin: 0 0 .35rem; font: 500 1.25rem/1.2 var(--serif); }
+.account-chatgpt .source-actions:empty { display: none; }
+.account-chatgpt p { margin-bottom: .4rem; }
+.account-key-description { margin: .85rem 0 .5rem; }
+.account-provider-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.15rem; }
 .source-disconnect { color: #792d1b; text-decoration: underline; text-underline-offset: .15em; padding: .36rem .15rem; border: 0; background: none; cursor: pointer; font-size: .82rem; }
 .source-form .notice, dialog .source-action-hint { margin: .66rem 0 0; }
 .source-form .notice[data-kind="empty"] { background: #f3efe1; border-color: #9b8953; color: #65552e; }
@@ -175,6 +182,7 @@ dialog p { margin: 0 0 .85rem; }
 }
 @media (max-width: 25rem) {
   .schedule-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .account-provider-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 68rem) {
   .editorial-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }

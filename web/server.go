@@ -13,6 +13,8 @@ import (
 
 	"briefstudio/web/internal/chatgpt"
 	"briefstudio/web/internal/engine"
+	"briefstudio/web/internal/modelapi"
+	"briefstudio/web/internal/modelkeys"
 	"briefstudio/web/internal/schedule"
 	"briefstudio/web/internal/sessionvault"
 	"briefstudio/web/internal/sources"
@@ -24,6 +26,8 @@ type studioServer struct {
 	library                                       *library
 	client                                        *chatgpt.Client
 	sessionStore                                  sessionvault.Store
+	modelAPI                                      modelAPI
+	modelKeys                                     *modelkeys.Keys
 	schedule                                      *schedule.Store
 	storageWarning                                string
 	sourceSettings                                *sourceStore
@@ -34,7 +38,7 @@ type studioServer struct {
 	mu        sync.Mutex
 	pending   *chatgpt.Attempt
 	session   *chatgpt.Session
-	models    []chatgpt.Model
+	models    map[modelapi.Provider][]modelapi.Model
 	authError string
 	busy      bool
 }
@@ -49,6 +53,7 @@ func (s *studioServer) handler() http.Handler {
 	mux.HandleFunc("GET /auth/callback", s.withSession(false, s.finishAuth))
 	mux.HandleFunc("GET /api/state", s.withSession(true, s.state))
 	mux.HandleFunc("GET /api/models", s.withSession(true, s.listModels))
+	mux.HandleFunc("POST /api/model-keys/{provider}", s.withSession(true, s.changeModelKey))
 	mux.HandleFunc("POST /api/account/remember", s.withSession(true, s.rememberAccount))
 	mux.HandleFunc("POST /api/signout", s.withSession(true, s.signOut))
 	mux.HandleFunc("POST /api/generate", s.withSession(true, s.generate))
@@ -180,7 +185,7 @@ func (s *studioServer) finishAuth(w http.ResponseWriter, r *http.Request) {
 	s.busy = false
 	if err == nil {
 		s.session = session
-		s.models = nil
+		delete(s.models, chatGPT)
 		s.authError = ""
 	} else {
 		s.authError = err.Error()
@@ -196,24 +201,31 @@ func (s *studioServer) finishAuth(w http.ResponseWriter, r *http.Request) {
 func (s *studioServer) state(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
 	session, authError := s.session, s.authError
+	modelProviders := map[modelapi.Provider]modelKeyStatus{
+		modelapi.Claude: {Configured: s.modelConnection(modelapi.Claude).key != ""},
+		modelapi.Gemini: {Configured: s.modelConnection(modelapi.Gemini).key != ""},
+	}
 	s.mu.Unlock()
 	account := session.State()
 	response := struct {
-		Connected      bool                      `json:"connected"`
-		HasAccount     bool                      `json:"hasAccount"`
-		Remembered     bool                      `json:"remembered"`
-		Persistence    chatgpt.PersistenceStatus `json:"persistence"`
-		CanRetry       bool                      `json:"canRetryRemember"`
-		MarketClosed   bool                      `json:"marketClosed"`
-		Profile        chatgpt.Profile           `json:"profile"`
-		AuthError      string                    `json:"authError,omitempty"`
-		StorageWarning string                    `json:"storageWarning,omitempty"`
-		Version        string                    `json:"version"`
+		Connected              bool                                 `json:"connected"`
+		HasAccount             bool                                 `json:"hasAccount"`
+		Remembered             bool                                 `json:"remembered"`
+		Persistence            chatgpt.PersistenceStatus            `json:"persistence"`
+		CanRetry               bool                                 `json:"canRetryRemember"`
+		MarketClosed           bool                                 `json:"marketClosed"`
+		Profile                chatgpt.Profile                      `json:"profile"`
+		AuthError              string                               `json:"authError,omitempty"`
+		StorageWarning         string                               `json:"storageWarning,omitempty"`
+		Version                string                               `json:"version"`
+		ModelProviders         map[modelapi.Provider]modelKeyStatus `json:"modelProviders"`
+		ModelKeyVaultAvailable bool                                 `json:"modelKeyVaultAvailable"`
 	}{
 		Connected: account.Connected, HasAccount: session != nil,
 		Remembered: account.Remembered, Persistence: account.Persistence, CanRetry: account.CanRetryRemember,
 		MarketClosed: engine.MarketClosed(time.Now()), Profile: account.Profile, AuthError: authError,
 		StorageWarning: s.storageWarning, Version: version,
+		ModelProviders: modelProviders, ModelKeyVaultAvailable: s.modelKeys != nil && s.modelKeys.Available(),
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -223,7 +235,6 @@ type operationAccess uint8
 const (
 	localOperation operationAccess = iota
 	accountOperation
-	modelOperation
 )
 
 func (s *studioServer) takeOperation(w http.ResponseWriter, access operationAccess) (*chatgpt.Session, bool) {
@@ -237,17 +248,6 @@ func (s *studioServer) takeOperation(w http.ResponseWriter, access operationAcce
 		writeError(w, http.StatusUnauthorized, "Connecte-toi à ChatGPT pour continuer.")
 		return nil, false
 	}
-	if access == modelOperation {
-		profile, connected, _ := s.session.Status()
-		if !connected {
-			writeError(w, http.StatusUnauthorized, chatgpt.ErrSessionExpired.Error())
-			return nil, false
-		}
-		if !profile.CanUsePlan {
-			writeError(w, http.StatusForbidden, "L’utilisation du forfait ChatGPT n’est pas autorisée pour cette session.")
-			return nil, false
-		}
-	}
 	s.busy = true
 	return s.session, true
 }
@@ -256,28 +256,6 @@ func (s *studioServer) releaseOperation() {
 	s.mu.Lock()
 	s.busy = false
 	s.mu.Unlock()
-}
-
-func (s *studioServer) listModels(w http.ResponseWriter, r *http.Request) {
-	session, ok := s.takeOperation(w, modelOperation)
-	if !ok {
-		return
-	}
-	defer s.releaseOperation()
-	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
-	defer cancel()
-	models, err := s.client.Models(ctx, session)
-	if err != nil {
-		writeModelError(w, err)
-		return
-	}
-	if models == nil {
-		models = []chatgpt.Model{}
-	}
-	s.mu.Lock()
-	s.models = models
-	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, models)
 }
 
 func (s *studioServer) rememberAccount(w http.ResponseWriter, r *http.Request) {
@@ -304,13 +282,17 @@ func (s *studioServer) signOut(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	err := s.client.SignOut(ctx, session)
 	if err == nil || errors.Is(err, chatgpt.ErrRevocation) {
+		s.mu.Lock()
 		if s.schedule != nil {
 			// The account binding independently prevents execution if the
 			// schedule file cannot be updated during sign-out.
-			_ = s.schedule.Update(schedule.Config{}, time.Now())
+			provider, _ := parseModelProvider(s.schedule.State().Config.Provider)
+			if provider == chatGPT {
+				_ = s.schedule.Update(schedule.Config{}, time.Now())
+			}
 		}
-		s.mu.Lock()
-		s.session, s.pending, s.models = nil, nil, nil
+		s.session, s.pending = nil, nil
+		delete(s.models, chatGPT)
 		s.authError = ""
 		s.mu.Unlock()
 	}
@@ -325,6 +307,7 @@ func (s *studioServer) signOut(w http.ResponseWriter, r *http.Request) {
 
 type briefRequest struct {
 	Model       string         `json:"model"`
+	Provider    string         `json:"provider"`
 	Note        string         `json:"note"`
 	SourceURL   string         `json:"sourceURL"`
 	GEXMode     engine.GEXMode `json:"gexMode"`
@@ -343,31 +326,41 @@ func (s *studioServer) generate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Choisis un mode GEX valide.")
 		return
 	}
-	access := modelOperation
+	provider, valid := parseModelProvider(req.Provider)
+	if !valid {
+		writeError(w, http.StatusBadRequest, "Choisis un fournisseur IA pris en charge.")
+		return
+	}
 	if req.MarketRecap {
-		access = localOperation
 		if !engine.MarketClosed(time.Now()) {
 			writeError(w, http.StatusConflict, engine.ErrMarketOpen.Error())
 			return
 		}
 	}
-	session, ok := s.takeOperation(w, access)
+	_, ok := s.takeOperation(w, localOperation)
 	if !ok {
 		return
 	}
 	defer s.releaseOperation()
+	var analyze func(context.Context, string) (string, error)
 	if !req.MarketRecap {
 		s.mu.Lock()
-		allowed := modelAvailable(s.models, req.Model)
+		connection := s.modelConnection(provider)
+		allowed := modelAvailable(s.models[provider], req.Model)
 		s.mu.Unlock()
+		if err := connection.accessError(); err != nil {
+			writeModelError(w, err)
+			return
+		}
 		if !allowed {
 			writeError(w, http.StatusBadRequest, "Choisis un modèle disponible pour ton compte.")
 			return
 		}
+		analyze = s.analyzer(connection, req.Model)
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 145*time.Second)
 	defer cancel()
-	id, doc, err := s.buildAndSaveBrief(ctx, session, req)
+	id, doc, err := s.buildAndSaveBrief(ctx, req, analyze)
 	if err != nil {
 		switch {
 		case errors.Is(err, engine.ErrMarketOpen):
@@ -387,7 +380,7 @@ func (s *studioServer) generate(w http.ResponseWriter, r *http.Request) {
 	}{id, doc})
 }
 
-func modelAvailable(models []chatgpt.Model, selected string) bool {
+func modelAvailable(models []modelapi.Model, selected string) bool {
 	for _, model := range models {
 		if model.ID == selected {
 			return true
@@ -396,7 +389,7 @@ func modelAvailable(models []chatgpt.Model, selected string) bool {
 	return false
 }
 
-func (s *studioServer) buildAndSaveBrief(ctx context.Context, session *chatgpt.Session, req briefRequest) (string, engine.Document, error) {
+func (s *studioServer) buildAndSaveBrief(ctx context.Context, req briefRequest, analyze func(context.Context, string) (string, error)) (string, engine.Document, error) {
 	cutoff := time.Now()
 	market, marketErr := s.sourceSettings.readMarketSnapshot(cutoff)
 	if marketErr != nil && req.GEXMode == engine.WithGEX {
@@ -408,12 +401,6 @@ func (s *studioServer) buildAndSaveBrief(ctx context.Context, session *chatgpt.S
 	if req.GEXMode == engine.PublicGEX {
 		// A missing public reading is displayed locally and never gates the brief.
 		input.PublicGEX, _ = s.readPublicGEX(ctx, cutoff)
-	}
-	var analyze func(context.Context, string) (string, error)
-	if !req.MarketRecap {
-		analyze = func(ctx context.Context, input string) (string, error) {
-			return s.client.Respond(ctx, session, req.Model, input)
-		}
 	}
 	doc, err := engine.GenerateWithSources(ctx, req.Note, req.SourceURL, analyze, input)
 	if err != nil {
@@ -434,8 +421,13 @@ func (s *studioServer) buildAndSaveBrief(ctx context.Context, session *chatgpt.S
 
 func writeModelError(w http.ResponseWriter, err error) {
 	status := http.StatusBadGateway
-	if errors.Is(err, chatgpt.ErrSessionExpired) || errors.Is(err, chatgpt.ErrSignedOut) {
+	switch {
+	case errors.Is(err, chatgpt.ErrSessionExpired), errors.Is(err, chatgpt.ErrSignedOut), errors.Is(err, errModelKeyRequired), errors.Is(err, modelapi.ErrAuth):
 		status = http.StatusUnauthorized
+	case errors.Is(err, chatgpt.ErrPlanNotGranted):
+		status = http.StatusForbidden
+	case errors.Is(err, modelapi.ErrQuota):
+		status = http.StatusTooManyRequests
 	}
 	writeError(w, status, err.Error())
 }

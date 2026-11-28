@@ -71,3 +71,29 @@ func TestMacVaultRejectsSymlinkLock(t *testing.T) {
 		t.Fatal("unrelated file was modified")
 	}
 }
+
+func TestMacModelKeyVaultUsesSeparateAccountAndSameProfileLock(t *testing.T) {
+	profile := t.TempDir()
+	original, lock, err := Open(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	session, models, lock, err := OpenWithModelKeys(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	account := original.(*keychainStore).account
+	if session.(*keychainStore).account != account || models.(*keychainStore).account != account+".model-keys" {
+		t.Fatal("existing session identity changed or model keys share its namespace")
+	}
+	if _, duplicate, err := Open(profile); !errors.Is(err, ErrInUse) || duplicate != nil {
+		if duplicate != nil {
+			_ = duplicate.Close()
+		}
+		t.Fatalf("model-key startup did not hold the existing profile lock: %v", err)
+	}
+}

@@ -88,3 +88,49 @@ func TestWindowsVaultProfileLockReleasesOnClose(t *testing.T) {
 	}
 	_ = second.Close()
 }
+
+func TestWindowsModelKeyVaultKeepsSessionCiphertextSeparate(t *testing.T) {
+	profile := t.TempDir()
+	session, models, lock, err := OpenWithModelKeys(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if _, duplicate, err := Open(profile); !errors.Is(err, ErrInUse) || duplicate != nil {
+		if duplicate != nil {
+			_ = duplicate.Close()
+		}
+		t.Fatalf("model-key startup did not hold the existing profile lock: %v", err)
+	}
+	sessionRecord := []byte("synthetic ChatGPT session")
+	modelRecord := []byte("synthetic provider key")
+	if err := session.Save(sessionRecord); err != nil {
+		t.Fatal(err)
+	}
+	if err := models.Save(modelRecord); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := session.Load(); err != nil || !bytes.Equal(value, sessionRecord) {
+		t.Fatalf("model key write modified the session record: %v", err)
+	}
+	if value, err := models.Load(); err != nil || !bytes.Equal(value, modelRecord) {
+		t.Fatalf("failed to restore the model-key record: %v", err)
+	}
+	sealed, err := os.ReadFile(filepath.Join(profile, ".model-keys.dpapi"))
+	if err != nil || len(sealed) == 0 || bytes.Contains(sealed, modelRecord) {
+		t.Fatalf("model key record was not sealed: %v", err)
+	}
+	if err := models.Delete(); err != nil {
+		t.Fatal(err)
+	}
+	if value, err := session.Load(); err != nil || !bytes.Equal(value, sessionRecord) {
+		t.Fatalf("model key removal modified the session record: %v", err)
+	}
+	// Even a manual ciphertext swap cannot open a model secret as a session.
+	if err := os.WriteFile(filepath.Join(profile, windowsSessionFile), sealed, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := session.Load(); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("session namespace accepted model ciphertext: %v", err)
+	}
+}
