@@ -31,6 +31,9 @@ let scheduleModelsReady = false;
 let scheduleLoadingCatalog = false;
 let scheduleModelRead = 0;
 let scheduleBriefId = "";
+let manualVisit = 0;
+let manualBusy = false;
+let manualDraft = null;
 
 class APIError extends Error {
   constructor(status, message) {
@@ -335,6 +338,13 @@ function fillProviders(picker, available, requested) {
   picker.value = requested || available[0] || "";
 }
 
+function fillComposerProviders(available, requested) {
+  const picker = $("provider-picker");
+  fillProviders(picker, available, requested);
+  picker.append(option("Copier-coller · sans clé API", "manual"));
+  if (!requested && available.length === 0) picker.value = "manual";
+}
+
 async function modelChoices(provider) {
   const models = await api("/api/models?provider=" + encodeURIComponent(provider));
   const choices = Array.isArray(models) ? models.filter(
@@ -494,12 +504,12 @@ async function openComposer() {
   shell.marketRecap = false;
   shell.composerModelsReady = false;
   shell.loadingComposerCatalog = false;
+  resetManualDraft();
   $("composer-model-retry").hidden = true;
   $("generator").hidden = true;
   $("composer-cancel-actions").hidden = false;
   $("needs-account").hidden = true;
   $("composer-signin").hidden = true;
-  $("composer-connections").hidden = true;
   status("composer-status", "Vérification de la séance…");
   dialog.showModal();
   try {
@@ -510,14 +520,10 @@ async function openComposer() {
     shell.marketRecap = recap;
     $("model-field").hidden = recap;
     $("provider-field").hidden = recap;
+    $("composer-manage").hidden = recap;
     $("provider-picker").disabled = recap;
     $("generate-button").textContent = recap ? "Générer la synthèse" : "Générer";
     const providers = eligibleProviders(state);
-    if (!recap && providers.length === 0) {
-      showComposerConnections();
-      status("composer-status");
-      return;
-    }
     $("gex-mode").value = "without";
     showGexCoverage();
     void refreshMarketSnapshot().catch(() => {});
@@ -531,26 +537,42 @@ async function openComposer() {
       return;
     }
     const preferred = providers.includes(shell.composerProvider) ? shell.composerProvider : providers[0];
-    fillProviders($("provider-picker"), providers, preferred);
+    fillComposerProviders(providers, preferred);
     $("provider-picker").focus();
-    await loadComposerModels();
+    await selectComposerMode();
   } catch (error) {
     if (dialog.open && attempt === shell.loadingModels) status("composer-status", errorMessage(error), "error");
   }
 }
 
-function showComposerConnections() {
-  $("generator").hidden = true;
-  $("needs-account").hidden = false;
-  $("composer-signin").hidden = shell.account?.connected === true;
-  $("composer-connections").hidden = false;
-  $("composer-cancel-actions").hidden = false;
+function isManualMode() {
+  return !shell.marketRecap && $("provider-picker").value === "manual";
+}
+
+async function selectComposerMode() {
+  $("needs-account").hidden = true;
+  $("composer-signin").hidden = true;
+  if (!isManualMode()) {
+    await loadComposerModels();
+    return;
+  }
+  ++shell.loadingModels;
+  shell.loadingComposerCatalog = false;
+  shell.composerModelsReady = false;
+  $("composer-model-retry").hidden = true;
+  $("note-privacy").textContent = "Prépare le prompt à partir des sources actives. Tu pourras le vérifier avant de le copier dans le chat de ton choix.";
+  status("composer-status");
+  composerControls();
 }
 
 function composerControls() {
-  $("provider-picker").disabled = shell.marketRecap || shell.loadingComposerCatalog || shell.generating;
-  $("model-picker").disabled = shell.marketRecap || !shell.composerModelsReady;
-  $("generate-button").disabled = shell.generating || (!shell.marketRecap && !shell.composerModelsReady);
+  const manual = isManualMode();
+  const busy = shell.generating || manualBusy;
+  $("provider-picker").disabled = busy || shell.marketRecap || shell.loadingComposerCatalog;
+  $("model-field").hidden = shell.marketRecap || manual;
+  $("model-picker").disabled = busy || shell.marketRecap || manual || !shell.composerModelsReady;
+  $("generate-button").disabled = busy || (!shell.marketRecap && !manual && !shell.composerModelsReady);
+  $("generate-button").textContent = shell.marketRecap ? "Générer la synthèse" : manual ? "Préparer le prompt" : "Générer";
 }
 
 async function loadComposerModels() {
@@ -598,12 +620,10 @@ async function showComposerError(error, provider, attempt = shell.loadingModels)
       if (!state.connected) {
         const available = eligibleProviders(state);
         shell.composerModelsReady = false;
-        if (available.length) {
-          fillProviders($("provider-picker"), available, "chatgpt");
-          composerControls();
-        } else {
-          showComposerConnections();
-        }
+        fillComposerProviders(available, "chatgpt");
+        $("needs-account").hidden = false;
+        $("composer-signin").hidden = false;
+        composerControls();
       }
     } catch {
       // Keep the original error if the local browser session also expired.
@@ -614,14 +634,15 @@ async function showComposerError(error, provider, attempt = shell.loadingModels)
 
 async function generate(event) {
   event.preventDefault();
-  if (shell.generating) return;
+  if (shell.generating || manualBusy) return;
   const marketRecap = shell.marketRecap;
+  const manual = isManualMode();
   const provider = marketRecap ? "chatgpt" : $("provider-picker").value;
   const model = marketRecap ? "" : $("model-picker").value;
   const note = $("note").value.trim();
   const sourceURL = $("source-url").value.trim();
   const gexMode = $("gex-mode").value;
-  if (!marketRecap && (!shell.composerModelsReady || !model || !eligibleProviders(shell.account).includes(provider))) {
+  if (!marketRecap && !manual && (!shell.composerModelsReady || !model || !eligibleProviders(shell.account).includes(provider))) {
     status("composer-status", "Choisis un fournisseur et un modèle disponibles.", "error");
     return;
   }
@@ -633,6 +654,10 @@ async function generate(event) {
     status("composer-status", "Ajoute une note et un lien HTTPS valide pour citer cette source.", "error");
     return;
   }
+  if (manual) {
+    await prepareManual({ note, sourceURL, gexMode });
+    return;
+  }
   const controls = $("generator").querySelectorAll("button:enabled, select:enabled, input:enabled, textarea:enabled");
   for (const control of controls) control.disabled = true;
   shell.generating = true;
@@ -640,18 +665,7 @@ async function generate(event) {
   status("composer-status", marketRecap ? "Préparation de la synthèse…" : "Collecte des données et rédaction du brief…");
   try {
     const result = await api("/api/generate", "POST", { provider, model, note, sourceURL, gexMode, marketRecap });
-    ++shell.loadingBrief;
-    ownBrief(result?.id, result?.document);
-    $("note").value = "";
-    $("source-url").value = "";
-    $("composer").close();
-    $("brief").focus();
-    status("notice", result.document.marketClosed ? "Synthèse enregistrée." : "Brief enregistré.");
-    try {
-      await refreshArchive();
-    } catch (error) {
-      status("notice", errorMessage(error), "error");
-    }
+    await showSavedBrief(result);
   } catch (error) {
     await showComposerError(error, provider);
     if (gexMode === "with" && error?.status === 422) void refreshMarketSnapshot().catch(() => {});
@@ -660,6 +674,129 @@ async function generate(event) {
     $("generator").removeAttribute("aria-busy");
     for (const control of controls) control.disabled = false;
     composerControls();
+  }
+}
+
+async function showSavedBrief(result) {
+  ++shell.loadingBrief;
+  ownBrief(result?.id, result?.document);
+  $("note").value = "";
+  $("source-url").value = "";
+  $("composer").close();
+  $("brief").focus();
+  status("notice", result.document.marketClosed ? "Synthèse enregistrée." : "Brief enregistré.");
+  try {
+    await refreshArchive();
+  } catch (error) {
+    status("notice", errorMessage(error), "error");
+  }
+}
+
+function manualControls() {
+  for (const id of ["note", "source-url", "gex-mode", "composer-close", "composer-manage",
+    "manual-back", "manual-close", "manual-copy", "manual-reply", "manual-import"]) $(id).disabled = manualBusy;
+  $("manual-result").setAttribute("aria-busy", String(manualBusy));
+  composerControls();
+}
+
+function resetManualDraft() {
+  ++manualVisit;
+  manualDraft = null;
+  manualBusy = false;
+  $("manual-result").hidden = true;
+  $("manual-prompt").value = "";
+  $("manual-reply").value = "";
+  $("manual-expiry").textContent = "";
+  status("manual-copy-status");
+  manualControls();
+}
+
+function returnToManualSettings(message = "") {
+  resetManualDraft();
+  $("generator").hidden = false;
+  status("composer-status", message, message ? "error" : "info");
+  $("generate-button").focus();
+}
+
+async function prepareManual(input) {
+  const visit = ++manualVisit;
+  const current = () => $("composer").open && visit === manualVisit;
+  manualBusy = true;
+  manualControls();
+  status("composer-status", "Collecte des données et préparation du prompt…");
+  try {
+    const draft = await api("/api/manual/prepare", "POST", input);
+    if (!current()) return;
+    const expiry = formatDate(draft?.expiresAt);
+    if (!/^[A-Za-z0-9_-]{43}$/.test(draft?.reference || "")
+        || typeof draft?.prompt !== "string" || !draft.prompt.trim() || !expiry) {
+      throw new Error("Le prompt préparé ne peut pas être affiché.");
+    }
+    manualDraft = { reference: draft.reference };
+    $("manual-prompt").value = draft.prompt;
+    $("manual-expiry").textContent = `Valable jusqu’au ${expiry}. Prépare un nouveau prompt si les observations ont expiré.`;
+    $("generator").hidden = true;
+    $("manual-result").hidden = false;
+    status("composer-status");
+    $("manual-prompt").focus();
+  } catch (error) {
+    if (!current()) return;
+    status("composer-status", errorMessage(error), "error");
+    if (input.gexMode === "with" && error?.status === 422) void refreshMarketSnapshot().catch(() => {});
+  } finally {
+    if (current()) {
+      manualBusy = false;
+      manualControls();
+    }
+  }
+}
+
+async function copyManualPrompt() {
+  if (!manualDraft || manualBusy) return;
+  const visit = manualVisit;
+  const prompt = $("manual-prompt");
+  try {
+    await navigator.clipboard.writeText(prompt.value);
+    if (visit === manualVisit) status("manual-copy-status", "Prompt copié.");
+  } catch {
+    if (visit !== manualVisit || !$("composer").open) return;
+    prompt.focus();
+    prompt.select();
+    status("manual-copy-status", "Texte sélectionné. Utilise ⌘C sur Mac ou Ctrl+C sur Windows.");
+  }
+}
+
+async function finishManual(event) {
+  event.preventDefault();
+  if (manualBusy || !manualDraft) return;
+  const reply = $("manual-reply").value.trim();
+  if (!reply || textBytes.encode(reply).length > 4096) {
+    status("composer-status", "Colle la réponse JSON seule, dans la limite de 4 Ko.", "error");
+    return;
+  }
+  const visit = ++manualVisit;
+  const current = () => $("composer").open && visit === manualVisit;
+  let retry = false;
+  manualBusy = true;
+  manualControls();
+  status("composer-status", "Vérification de la réponse…");
+  try {
+    const result = await api("/api/manual/finish", "POST", { reference: manualDraft.reference, reply });
+    if (current()) await showSavedBrief(result);
+  } catch (error) {
+    if (!current()) return;
+    if (error?.status === 410) {
+      returnToManualSettings(errorMessage(error));
+    } else {
+      status("composer-status", error?.status === 422 ? "La réponse est invalide. Colle la réponse JSON seule, puis réessaie." : errorMessage(error), "error");
+      retry = true;
+    }
+  } finally {
+    if (current()) {
+      manualBusy = false;
+      manualControls();
+      if (retry) $("manual-reply").focus();
+    }
   }
 }
 
@@ -1307,15 +1444,27 @@ $("retry-button").addEventListener("click", () => location.reload());
 $("new-button").addEventListener("click", () => { void openComposer(); });
 $("composer-dismiss").addEventListener("click", () => $("composer").close());
 $("composer-close").addEventListener("click", () => $("composer").close());
-$("composer").addEventListener("cancel", (event) => { if (shell.generating) event.preventDefault(); });
+$("composer").addEventListener("cancel", (event) => {
+  if (shell.generating || manualBusy) event.preventDefault();
+});
+$("composer").addEventListener("close", () => {
+  if (!$("composer").open) {
+    ++shell.loadingModels;
+    resetManualDraft();
+  }
+});
 $("generator").addEventListener("submit", (event) => { void generate(event); });
-$("provider-picker").addEventListener("change", () => { void loadComposerModels(); });
+$("provider-picker").addEventListener("change", () => { void selectComposerMode(); });
 $("composer-model-retry").addEventListener("click", () => { void loadComposerModels(); });
 $("gex-mode").addEventListener("change", showGexCoverage);
-$("composer-connections").addEventListener("click", () => {
+$("composer-manage").addEventListener("click", () => {
   $("composer").close();
   openAccount();
 });
+$("manual-result").addEventListener("submit", (event) => { void finishManual(event); });
+$("manual-copy").addEventListener("click", () => { void copyManualPrompt(); });
+$("manual-back").addEventListener("click", () => returnToManualSettings());
+$("manual-close").addEventListener("click", () => $("composer").close());
 $("account-button").addEventListener("click", openAccount);
 $("account-close").addEventListener("click", () => $("account").close());
 $("account").addEventListener("cancel", (event) => { if (modelKeyBusy) event.preventDefault(); });

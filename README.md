@@ -10,7 +10,7 @@ Les ZIP Mac ciblent macOS 12 Monterey et les versions ultérieures. Choisis ARM6
 
 1. Décompresse le ZIP correspondant à ton système et à ton processeur. Sur Windows, ouvre **Brief-Studio-Web.exe**. Sur Mac, ouvre **Ouvrir-Brief-Studio.command**.
 2. Garde la fenêtre de lancement ouverte. Ton navigateur affiche Brief Studio. Si besoin, ouvre l’adresse indiquée dans la fenêtre de lancement.
-3. En séance, configure ton fournisseur dans **Connexions IA**. Dans **Nouveau brief**, choisis le fournisseur et un modèle disponible, puis clique sur **Générer**.
+3. En séance, ouvre **Nouveau brief** et choisis un fournisseur déjà configuré ou **Copier-coller · sans clé API**.
 
 Pendant une fermeture identifiée des futures NQ et ES, **Nouveau brief** propose **Générer la synthèse**. La synthèse factuelle date les dernières cotations vérifiées, indique la référence RTH disponible et s’exporte en HTML. Elle est calculée localement à partir des données publiques et des notes saisies. La 0.3.8 reconnaît les fermetures régulières et le créneau Thanksgiving vérifié du 26 novembre 2026. Durant les autres horaires spéciaux et en séance, le contrôle de fraîcheur habituel s’applique.
 
@@ -23,6 +23,14 @@ Les paquets web intègrent le serveur, le lecteur et le moteur. Leur lancement n
 - **Gemini** utilise une clé API Google AI Studio. Les quotas et la facturation dépendent du projet de la clé. [Clés Google AI Studio](https://aistudio.google.com/apikey) · [Utiliser les clés Gemini](https://aistudio.google.com/docs/api-key)
 
 Brief Studio vérifie l’accès au catalogue du fournisseur avant d’enregistrer la clé. La session ChatGPT et les clés API sont conservées séparément dans le Trousseau macOS ou protégées par DPAPI sous Windows. Le panneau permet de retirer chaque connexion. Sur Mac, une version signée ad hoc utilise ses propres entrées de Trousseau et peut demander de configurer les comptes à nouveau. En séance, les observations résumées, la note et les extraits de sources retenus sont transmis au fournisseur choisi.
+
+### Utiliser Claude ou Gemini sans clé API
+
+1. Dans **Nouveau brief**, sélectionne **Copier-coller · sans clé API** et prépare le prompt. Il contient les instructions et les données NQ/ES collectées par l’app.
+2. Relis le prompt. Si tu as saisi une note ou activé des sources personnelles, des extraits et niveaux retenus peuvent y figurer. Copie le prompt dans une nouvelle conversation sur Claude ou Gemini.
+3. Copie la réponse JSON du chat et colle-la dans Brief Studio. L’app vérifie la référence du prompt et les champs NQ/ES, puis compose le brief et l’ajoute à la bibliothèque avec l’export HTML habituel.
+
+Utilise la réponse avant l’expiration indiquée. Si les cotations ont vieilli ou que la séance a fermé, prépare à nouveau le prompt ou génère la synthèse de marché fermé. Ce mode demande un aller-retour dans le chat. La planification utilise une connexion ChatGPT ou une clé API. [Skills dans Claude](https://support.claude.com/en/articles/12512180-use-skills-in-claude) · [Gems dans Gemini](https://support.google.com/gemini/answer/15146780)
 
 ### Planifier un brief
 

@@ -124,6 +124,9 @@ dialog p { margin: 0 0 .85rem; }
 .field textarea { resize: vertical; }
 .fine-print { color: var(--muted); font-size: .83rem; }
 .form-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; margin-top: 1rem; gap: .6rem; }
+.composer-manage { margin-inline-end: auto; }
+.manual-code { font: .84rem/1.5 var(--mono); }
+.manual-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem 1rem; margin: -.2rem 0 .65rem; font-size: .85rem; }
 #sources { width: min(47rem, calc(100% - 2rem)); }
 #sources .dialog-content { display: flex; flex-direction: column; max-height: calc(100vh - 2rem - 2px); }
 .sources-default { padding: .65rem .75rem; background: var(--rail); border-radius: 4px; font-size: .88rem; }

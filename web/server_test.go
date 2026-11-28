@@ -74,7 +74,7 @@ func TestLocalBootstrapAndOrigin(t *testing.T) {
 		{s.host, "null", "same-origin", "1"},
 		{s.host, s.origin, "same-origin", ""},
 	} {
-		for _, path := range []string{"/api/signout", "/api/account/remember", "/api/generate", "/api/model-keys/claude"} {
+		for _, path := range []string{"/api/signout", "/api/account/remember", "/api/generate", "/api/model-keys/claude", "/api/manual/prepare", "/api/manual/finish"} {
 			r := httptest.NewRequest("POST", s.origin+path, strings.NewReader(`{"marketRecap":true}`))
 			r.Host = tc.host
 			r.Header.Set("Origin", tc.origin)

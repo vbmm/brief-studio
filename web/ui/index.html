@@ -65,13 +65,13 @@
       <h2 id="composer-title">Nouveau brief</h2>
       <p id="composer-status" class="notice" role="status" aria-live="polite" hidden></p>
       <button class="button button-secondary" id="composer-model-retry" type="button" hidden>Recharger les modèles</button>
-      <p id="needs-account" hidden>Connecte ChatGPT ou ajoute une clé Claude ou Gemini pour générer un brief.</p>
+      <p id="needs-account" hidden>Pour rédiger directement depuis Brief Studio, reconnecte ChatGPT ou utilise une clé Claude ou Gemini.</p>
       <form method="post" action="/auth/start" id="composer-signin" hidden>
         <button class="button button-primary" id="composer-connect" type="submit">Continuer avec ChatGPT</button>
       </form>
       <form id="generator" hidden>
         <div class="field" id="provider-field">
-          <label for="provider-picker">Fournisseur IA</label>
+          <label for="provider-picker">Mode de rédaction</label>
           <select id="provider-picker" name="provider" required></select>
         </div>
         <div class="field" id="model-field">
@@ -97,13 +97,36 @@
         </div>
         <p class="fine-print" id="note-privacy"></p>
         <div class="form-actions">
+          <button class="button button-secondary composer-manage" id="composer-manage" type="button" hidden>Connexions IA</button>
           <button class="button button-secondary" id="composer-close" type="button">Fermer</button>
           <button class="button button-primary" id="generate-button" type="submit">Générer</button>
         </div>
       </form>
+      <form id="manual-result" autocomplete="off" hidden>
+        <p class="fine-print">Vérifie le prompt avant de le coller dans le chat. Il contient les observations, ta note et les extraits retenus des sources actives. Ta note figure aussi dans le brief enregistré et son export HTML.</p>
+        <div class="field">
+          <label for="manual-prompt">Prompt préparé</label>
+          <textarea class="manual-code" id="manual-prompt" rows="8" readonly></textarea>
+        </div>
+        <div class="manual-actions">
+          <button class="button button-secondary" id="manual-copy" type="button">Copier le prompt</button>
+          <a href="https://claude.ai/new" target="_blank" rel="noopener noreferrer">Ouvrir Claude</a>
+          <a href="https://gemini.google.com/app" target="_blank" rel="noopener noreferrer">Ouvrir Gemini</a>
+        </div>
+        <p id="manual-copy-status" class="fine-print" role="status" hidden></p>
+        <p id="manual-expiry" class="fine-print"></p>
+        <div class="field">
+          <label for="manual-reply">Réponse JSON</label>
+          <textarea class="manual-code" id="manual-reply" rows="5" maxlength="4096" placeholder="Colle ici la réponse du chat" spellcheck="false" required></textarea>
+        </div>
+        <div class="form-actions">
+          <button class="button button-secondary composer-manage" id="manual-back" type="button">Retour</button>
+          <button class="button button-secondary" id="manual-close" type="button">Fermer</button>
+          <button class="button button-primary" id="manual-import" type="submit">Enregistrer le brief</button>
+        </div>
+      </form>
       <div class="form-actions" id="composer-cancel-actions">
         <button class="button button-secondary" id="composer-dismiss" type="button">Fermer</button>
-        <button class="button button-secondary" id="composer-connections" type="button" hidden>Gérer les connexions</button>
       </div>
     </div>
   </dialog>

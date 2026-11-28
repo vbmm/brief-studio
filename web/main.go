@@ -27,7 +27,7 @@ import (
 	"briefstudio/web/internal/sources"
 )
 
-var version = "0.3.9"
+var version = "0.4.0"
 
 //go:embed ui/*
 var webAssets embed.FS

@@ -41,6 +41,7 @@ type studioServer struct {
 	models    map[modelapi.Provider][]modelapi.Model
 	authError string
 	busy      bool
+	manual    *manualDraft
 }
 
 func (s *studioServer) handler() http.Handler {
@@ -57,6 +58,8 @@ func (s *studioServer) handler() http.Handler {
 	mux.HandleFunc("POST /api/account/remember", s.withSession(true, s.rememberAccount))
 	mux.HandleFunc("POST /api/signout", s.withSession(true, s.signOut))
 	mux.HandleFunc("POST /api/generate", s.withSession(true, s.generate))
+	mux.HandleFunc("POST /api/manual/prepare", s.withSession(true, s.prepareManual))
+	mux.HandleFunc("POST /api/manual/finish", s.withSession(true, s.finishManual))
 	mux.HandleFunc("GET /api/schedule", s.withSession(true, s.scheduleState))
 	mux.HandleFunc("POST /api/schedule", s.withSession(true, s.changeSchedule))
 	mux.HandleFunc("GET /api/update", s.withSession(true, checkUpdate))
@@ -374,6 +377,10 @@ func (s *studioServer) generate(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	writeCreatedBrief(w, id, doc)
+}
+
+func writeCreatedBrief(w http.ResponseWriter, id string, doc engine.Document) {
 	writeJSON(w, http.StatusCreated, struct {
 		ID       string          `json:"id"`
 		Document engine.Document `json:"document"`
@@ -390,33 +397,46 @@ func modelAvailable(models []modelapi.Model, selected string) bool {
 }
 
 func (s *studioServer) buildAndSaveBrief(ctx context.Context, req briefRequest, analyze func(context.Context, string) (string, error)) (string, engine.Document, error) {
-	cutoff := time.Now()
-	market, marketErr := s.sourceSettings.readMarketSnapshot(cutoff)
-	if marketErr != nil && req.GEXMode == engine.WithGEX {
-		return "", engine.Document{}, errors.Join(engine.ErrGEXUnavailable, marketErr)
-	}
-	input := engine.GenerationSources{
-		News: s.gatherOptionalNews, Market: market, MarketReadFailed: marketErr != nil, GEXMode: req.GEXMode,
-	}
-	if req.GEXMode == engine.PublicGEX {
-		// A missing public reading is displayed locally and never gates the brief.
-		input.PublicGEX, _ = s.readPublicGEX(ctx, cutoff)
+	input, err := s.generationSources(ctx, req.GEXMode)
+	if err != nil {
+		return "", engine.Document{}, err
 	}
 	doc, err := engine.GenerateWithSources(ctx, req.Note, req.SourceURL, analyze, input)
 	if err != nil {
 		return "", engine.Document{}, err
 	}
+	id, err := s.saveBrief(ctx, doc)
+	return id, doc, err
+}
+
+func (s *studioServer) generationSources(ctx context.Context, gexMode engine.GEXMode) (engine.GenerationSources, error) {
+	cutoff := time.Now()
+	market, marketErr := s.sourceSettings.readMarketSnapshot(cutoff)
+	if marketErr != nil && gexMode == engine.WithGEX {
+		return engine.GenerationSources{}, errors.Join(engine.ErrGEXUnavailable, marketErr)
+	}
+	input := engine.GenerationSources{
+		News: s.gatherOptionalNews, Market: market, MarketReadFailed: marketErr != nil, GEXMode: gexMode,
+	}
+	if gexMode == engine.PublicGEX {
+		// A missing public reading is displayed locally and never gates the brief.
+		input.PublicGEX, _ = s.readPublicGEX(ctx, cutoff)
+	}
+	return input, nil
+}
+
+func (s *studioServer) saveBrief(ctx context.Context, doc engine.Document) (string, error) {
 	// Linearize the final write with a pause that cancels a scheduled run.
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return "", engine.Document{}, err
+		return "", err
 	}
 	id, err := s.library.save(doc)
 	if err != nil {
-		return "", engine.Document{}, errArchiveSave
+		return "", errArchiveSave
 	}
-	return id, doc, nil
+	return id, nil
 }
 
 func writeModelError(w http.ResponseWriter, err error) {

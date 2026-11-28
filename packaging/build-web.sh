@@ -2,7 +2,7 @@
 set -eu
 
 cd "$(dirname "$0")/.."
-version=${BRIEF_VERSION:-0.3.9}
+version=${BRIEF_VERSION:-0.4.0}
 if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
     printf '%s\n' 'BRIEF_VERSION doit avoir le format 1.2.3.' >&2
     exit 1
