@@ -72,27 +72,29 @@ Brief Studio Web $version · $label $architecture
 1. Décompresse ce dossier, puis ouvre $launcher.
 2. Ton navigateur affiche Brief Studio. Si besoin, copie l’adresse affichée
    dans la fenêtre de lancement dans la barre d’adresse du navigateur.
-3. Choisis Nouveau brief. En séance, connecte ton compte ChatGPT, choisis
-   un modèle et lance Générer. Lorsque le marché est fermé, Générer la
-   synthèse ouvre une lecture factuelle des dernières observations.
+3. En séance, ouvre Nouveau brief. Choisis un fournisseur configuré dans
+   Connexions IA (ChatGPT, Claude ou Gemini), ou Copier-coller · sans clé API.
+   Dans ce dernier mode, prépare et relis le prompt, colle-le dans Claude
+   ou Gemini, puis colle la réponse JSON dans Brief Studio.
+   Lorsque le marché est fermé, Générer la synthèse utilise les dernières
+   observations vérifiées.
 4. Pour ajouter Discord ou X, ouvre Sources dans Brief Studio, renseigne tes
    accès, puis clique sur Enregistrer et Tester.
 5. Choisis Afficher le GEX public pour lire le relevé différé de FlashAlpha
    dans l’app lorsqu’il est disponible. Pour utiliser tes propres repères, importe
    le fichier dans Sources et choisis Avec GEX importé.
 6. Dans Planification, choisis les jours, l’heure, le fuseau et le modèle.
-   Autorise les générations automatiques avec ton forfait ChatGPT.
+   Autorise la génération automatique avec ton fournisseur connecté.
    Le lanceur doit rester ouvert et l’ordinateur éveillé.
 
 Garde la fenêtre de lancement ouverte. Ferme-la pour arrêter l’app.
-La connexion ChatGPT est conservée dans le Trousseau macOS ou protégée par
-Windows pour ton compte utilisateur. Une nouvelle version Mac signée ad hoc,
-une révocation ou une expiration peut nécessiter une nouvelle connexion.
-Pour effacer la session, utilise Compte ChatGPT > Déconnecter.
+Le Trousseau macOS ou la protection Windows conserve les accès sous ton
+compte utilisateur. Une nouvelle version Mac signée ad hoc peut demander
+de configurer les accès à nouveau. Gère tes accès dans Connexions IA.
 La bibliothèque reste sur cet ordinateur. Un export HTML se lit hors ligne.
 
 Les cotations sont différées. Une connexion Internet est nécessaire pour
-la génération et la connexion à OpenAI.
+collecter les données et utiliser le fournisseur ou le chat choisi.
 
 Guide de configuration : https://github.com/vbmm/brief-studio#connecter-ses-sources-personnelles
 EOF
