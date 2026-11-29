@@ -52,6 +52,7 @@ func (s *studioServer) handler() http.Handler {
 	mux.HandleFunc("GET /{$}", s.asset("index.html", "text/html; charset=utf-8"))
 	mux.HandleFunc("GET /app.js", s.asset("app.js", "text/javascript; charset=utf-8"))
 	mux.HandleFunc("GET /style.css", s.asset("style.css", "text/css; charset=utf-8"))
+	mux.HandleFunc("GET /newsreader.woff2", s.asset("newsreader.woff2", "font/woff2"))
 	mux.HandleFunc("POST /api/bootstrap", s.bootstrap)
 	mux.HandleFunc("POST /auth/start", s.withSession(false, s.startAuth))
 	mux.HandleFunc("GET /auth/callback", s.withSession(false, s.finishAuth))
@@ -98,7 +99,7 @@ func (s *studioServer) handler() http.Handler {
 			http.Error(w, "Adresse locale requise", http.StatusForbidden)
 			return
 		}
-		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'self' https://auth.openai.com; base-uri 'none'; frame-ancestors 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'self' https://auth.openai.com; base-uri 'none'; frame-ancestors 'none'")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "same-origin")
 		w.Header().Set("X-Content-Type-Options", "nosniff")

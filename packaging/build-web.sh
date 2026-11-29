@@ -2,7 +2,7 @@
 set -eu
 
 cd "$(dirname "$0")/.."
-version=${BRIEF_VERSION:-0.5.2}
+version=${BRIEF_VERSION:-0.6.0}
 if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
     printf '%s\n' 'BRIEF_VERSION doit avoir le format 1.2.3.' >&2
     exit 1
@@ -66,6 +66,7 @@ EOF
         chmod +x "$folder/$launcher"
     fi
     cp LICENSE "$folder/LICENSE"
+    cp web/ui/newsreader-OFL.txt "$folder/newsreader-OFL.txt"
     cat > "$folder/LISEZ-MOI.txt" <<EOF
 Brief Studio Web $version · $label $architecture
 

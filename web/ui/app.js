@@ -1,9 +1,11 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const shell = { account: null, selected: null, loadingBrief: 0, loadingModels: 0, generating: false,
-  marketRecap: false, composerProvider: "", composerModelsReady: false, loadingComposerCatalog: false };
+const shell = { account: null, selected: null, archive: [], loadingArchive: 0, loadingBrief: 0, loadingModels: 0, generating: false,
+  marketRecap: false, composerProvider: "", composerModelsReady: false };
 const labelDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short" });
+const labelSessionDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "UTC" });
+const labelPrice = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const textBytes = new TextEncoder();
 const idPattern = /^[A-Za-z0-9_-]{1,128}$/;
 const sourceProviders = ["discord", "x"];
@@ -36,6 +38,7 @@ let manualBusy = false;
 let manualDraft = null;
 let guideVisit = 0;
 let guideCompletionStarted = false;
+let returnToComposer = false;
 let updateState;
 let updateTimer;
 let updateRead = 0;
@@ -254,6 +257,43 @@ function briefPath(id) {
   return "/api/briefs/" + encodeURIComponent(id);
 }
 
+function focusBrief() {
+  $("brief").focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+}
+
+function showObservations(context) {
+  const items = document.createDocumentFragment();
+  const cutoff = context?.schema === "brief-studio/context/v1" && typeof context.cutoff === "string" ? Date.parse(context.cutoff) : NaN;
+  for (const [symbol, name] of [["NQ", "Nasdaq 100"], ["ES", "S&P 500"]]) {
+    const instrument = context?.instruments?.[symbol];
+    const quote = instrument?.quote;
+    const rth = instrument?.rth;
+    const quoteDate = typeof quote?.observedAt === "string" ? Date.parse(quote.observedAt) : NaN;
+    const hasQuote = quoteDate > 0 && quoteDate <= cutoff && Number.isFinite(quote.price) && quote.price > 0;
+    const sessionDay = typeof rth?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rth.date) ? Date.parse(rth.date) : NaN;
+    const hasSession = sessionDay > 0 && sessionDay <= cutoff && Number.isFinite(rth?.close) && rth.close > 0;
+    if (!hasQuote && !hasSession) continue;
+    const card = node("article");
+    card.className = "observation-card";
+    const heading = node("p", `${symbol} · ${name}`);
+    heading.className = "observation-name";
+    const price = node("p", labelPrice.format(hasQuote ? quote.price : rth.close));
+    price.className = "observation-price";
+    const date = node("time", hasQuote ? labelDate.format(quoteDate) : labelSessionDate.format(sessionDay));
+    date.dateTime = hasQuote ? quote.observedAt : rth.date;
+    const note = node("p", hasQuote ? "Observé le " : "Clôture RTH du ");
+    note.className = "observation-note";
+    note.append(date);
+    const { label, url } = instrument?.source || {};
+    if (typeof label === "string" && label.trim() && label.length <= 240) note.append(" · ", sourceLink(label, url));
+    card.append(heading, price, note);
+    items.append(card);
+  }
+  $("observations").hidden = !items.childNodes.length;
+  $("observation-items").replaceChildren(items);
+}
+
 function ownBrief(id, brief) {
   if (typeof id !== "string" || !idPattern.test(id) || brief?.schema !== "nq-es-brief/v1"
       || typeof brief.title !== "string" || !brief.title.trim() || brief.title.length > 240
@@ -274,6 +314,8 @@ function ownBrief(id, brief) {
   $("toc-items").replaceChildren(contents);
   $("toc").parentElement.classList.toggle("no-toc", $("toc").hidden);
   $("export-link").href = briefPath(id) + "/export";
+  showObservations(brief.context);
+  $("welcome").hidden = true;
   $("reading").hidden = false;
   for (const entry of document.querySelectorAll(".archive-entry")) {
     if (entry.dataset.id === id) entry.setAttribute("aria-current", "page");
@@ -289,36 +331,62 @@ async function selectBrief(id, focus = true) {
     if (attempt !== shell.loadingBrief) return;
     ownBrief(id, result);
     status("notice");
-    if (focus) $("brief").focus();
+    if (focus) {
+      setLibraryOpen(false);
+      if (!document.querySelector("dialog[open]")) focusBrief();
+    }
   } catch (error) {
-    if (attempt === shell.loadingBrief) status("notice", errorMessage(error), "error");
+    if (attempt === shell.loadingBrief) {
+      if (!shell.selected) $("welcome").hidden = false;
+      status("notice", errorMessage(error), "error");
+    }
   }
 }
 
-async function refreshArchive() {
-  const rows = await api("/api/briefs");
-  if (!Array.isArray(rows)) throw new Error("La bibliothèque locale ne peut pas être affichée.");
+function setLibraryOpen(open) {
+  $("archive").dataset.libraryOpen = String(open);
+  $("archive-toggle").setAttribute("aria-expanded", String(open));
+}
+
+function searchText(value) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("fr");
+}
+
+function renderArchive() {
   const list = document.createDocumentFragment();
-  let first = null;
-  for (const item of rows.slice(0, 400)) {
-    if (typeof item?.id !== "string" || !idPattern.test(item.id) || item.id === "sample"
-        || typeof item.title !== "string" || !item.title.trim() || item.title.length > 240) continue;
-    first ||= item.id;
+  const terms = searchText($("history-search").value).trim().split(/\s+/).filter(Boolean);
+  for (const item of shell.archive) {
+    const date = formatDate(item.generatedAt);
+    const indexed = searchText(`${item.title} ${date} ${date ? item.generatedAt.slice(0, 10) : ""}`);
+    if (!terms.every((term) => indexed.includes(term))) continue;
     const entry = node("button", item.title);
     entry.type = "button";
     entry.className = "archive-entry";
     entry.dataset.id = item.id;
     if (shell.selected === item.id) entry.setAttribute("aria-current", "page");
-    const date = formatDate(item.generatedAt);
     if (date) entry.append(node("span", date));
     entry.addEventListener("click", () => { void selectBrief(item.id); });
     const row = node("li");
     row.append(entry);
     list.append(row);
   }
+  const empty = !list.childNodes.length;
   $("brief-list").replaceChildren(list);
-  $("empty-library").hidden = first !== null;
-  return first;
+  $("history-search-field").hidden = !shell.archive.length;
+  $("empty-library").textContent = shell.archive.length ? "Aucun brief ne correspond à ta recherche." : "Aucun brief enregistré.";
+  $("empty-library").hidden = !empty;
+}
+
+async function refreshArchive() {
+  const attempt = ++shell.loadingArchive;
+  const rows = await api("/api/briefs");
+  if (attempt === shell.loadingArchive) {
+    if (!Array.isArray(rows)) throw new Error("La bibliothèque locale ne peut pas être affichée.");
+    shell.archive = rows.slice(0, 400).filter((item) => typeof item?.id === "string" && idPattern.test(item.id)
+      && item.id !== "sample" && typeof item.title === "string" && item.title.trim() && item.title.length <= 240);
+    renderArchive();
+  }
+  return shell.archive[0]?.id;
 }
 
 function eligibleProviders(state) {
@@ -346,9 +414,12 @@ function fillProviders(picker, available, requested) {
 
 function fillComposerProviders(available, requested) {
   const picker = $("provider-picker");
-  fillProviders(picker, available, requested);
+  fillProviders(picker, available, requested === "manual" ? "" : requested);
+  for (const item of picker.options) {
+    if (!item.disabled) item.textContent = `Rédaction avec ${modelProviders[item.value].name}`;
+  }
   picker.append(option("Copier-coller · sans clé API", "manual"));
-  if (!requested && available.length === 0) picker.value = "manual";
+  if (requested === "manual" || (!requested && available.length === 0)) picker.value = "manual";
 }
 
 async function modelChoices(provider) {
@@ -479,7 +550,8 @@ async function start() {
     const state = await api("/api/state");
     if (typeof state?.connected !== "boolean") throw new Error("État de Brief Studio indisponible.");
     syncAccount(state);
-    for (const id of ["account-button", "new-button", "sample-button", "guide-button", "updates-button", "sources-button", "schedule-button"]) $(id).disabled = false;
+    const initialSelection = shell.loadingBrief;
+    for (const id of ["account-button", "new-button", "sample-button", "guide-button", "updates-button", "sources-button", "schedule-button", "welcome-start", "welcome-sample", "welcome-guide"]) $(id).disabled = false;
     void refreshUpdate();
     let first = null;
     let archiveError = null;
@@ -488,7 +560,16 @@ async function start() {
     } catch (error) {
       archiveError = error;
     }
-    await selectBrief(first || "sample", false);
+    if (shell.loadingBrief !== initialSelection) return;
+    if (first) {
+      const selection = selectBrief(first, false);
+      const attempt = shell.loadingBrief;
+      await selection;
+      if (attempt !== shell.loadingBrief) return;
+    } else {
+      $("welcome").hidden = false;
+      status("notice");
+    }
     const auth = new URLSearchParams(location.search).get("auth");
     if (auth === "error") {
       status("notice", state.authError || "Connexion à ChatGPT non confirmée.", "error");
@@ -497,8 +578,6 @@ async function start() {
     } else if (archiveError) {
       status("notice", errorMessage(archiveError), "error");
     }
-    if (!auth && state.onboardingComplete === false && !guideCompletionStarted
-        && !document.querySelector("dialog[open]")) openGuide(true);
   } catch (error) {
     const message = error.status === 401
       ? "Session locale expirée. Rouvre Brief Studio depuis le lanceur."
@@ -508,11 +587,24 @@ async function start() {
   }
 }
 
-function completeGuide() {
-  ++guideVisit;
+async function completeGuide() {
   if (shell.account?.onboardingComplete !== false || guideCompletionStarted) return;
+  const visit = guideVisit;
   guideCompletionStarted = true;
-  void api("/api/onboarding", "POST", {}).catch(() => { guideCompletionStarted = false; });
+  $("guide-done").disabled = true;
+  status("guide-status", "Enregistrement…");
+  try {
+    await api("/api/onboarding", "POST", {});
+    shell.account.onboardingComplete = true;
+    $("guide-done").hidden = true;
+    status("guide-status");
+    if (visit === guideVisit) closeGuide();
+  } catch (error) {
+    status("guide-status", errorMessage(error), "error");
+  } finally {
+    guideCompletionStarted = false;
+    $("guide-done").disabled = false;
+  }
 }
 
 function closeGuide() {
@@ -520,16 +612,15 @@ function closeGuide() {
   if (dialog.open) dialog.close();
 }
 
-function openGuide(firstRun = false) {
+function openGuide() {
   const dialog = $("guide");
   if (dialog.open) {
     $("guide-title").focus();
     return;
   }
-  dialog.dataset.firstRun = String(firstRun);
-  $("guide-close").textContent = firstRun ? "Passer" : "Fermer le guide";
-  if (firstRun) dialog.show();
-  else dialog.showModal();
+  $("guide-done").hidden = shell.account?.onboardingComplete !== false;
+  if (!guideCompletionStarted) status("guide-status");
+  dialog.showModal();
   $("guide-title").focus();
   const visit = ++guideVisit;
   const current = () => dialog.open && guideVisit === visit;
@@ -558,24 +649,33 @@ function openGuide(firstRun = false) {
   });
 }
 
-async function openComposer() {
+function openComposer() {
   closeGuide();
+  const dialog = $("composer");
+  if (dialog.open) return;
+  dialog.showModal();
+  void refreshComposer();
+}
+
+async function refreshComposer(message = "") {
   const attempt = ++shell.loadingModels;
   const dialog = $("composer");
+  const requested = $("provider-picker").value;
+  const wasRecap = shell.marketRecap;
   shell.marketRecap = false;
   shell.composerModelsReady = false;
-  shell.loadingComposerCatalog = false;
   resetManualDraft();
   $("composer-model-retry").hidden = true;
   $("generator").hidden = true;
   $("composer-cancel-actions").hidden = false;
   $("needs-account").hidden = true;
   $("composer-signin").hidden = true;
+  status("composer-intro");
   status("composer-status", "Vérification de la séance…");
-  dialog.showModal();
   try {
     const state = await api("/api/state");
     if (!dialog.open || attempt !== shell.loadingModels) return;
+    if (typeof state?.marketClosed !== "boolean") throw new Error("L’état du marché est indisponible. Réessaie dans un instant.");
     syncAccount(state);
     const recap = state.marketClosed === true;
     shell.marketRecap = recap;
@@ -584,25 +684,34 @@ async function openComposer() {
     $("composer-manage").hidden = recap;
     $("provider-picker").disabled = recap;
     $("generate-button").textContent = recap ? "Générer la synthèse" : "Générer";
-    const providers = eligibleProviders(state);
-    $("gex-mode").value = "without";
     showGexCoverage();
     void refreshMarketSnapshot().catch(() => {});
     $("generator").hidden = false;
     $("composer-cancel-actions").hidden = true;
     if (recap) {
+      status("composer-intro", "Marché fermé. La synthèse reprend les dernières observations vérifiées et se prépare sans IA.");
       $("note-privacy").textContent = "La note reste dans la synthèse locale et son export.";
       composerControls();
-      status("composer-status", "Marché fermé. La synthèse utilise les dernières observations vérifiées.");
+      status("composer-status", wasRecap ? message : "", wasRecap && message ? "error" : "info");
       $("generate-button").focus();
       return;
     }
-    const preferred = providers.includes(shell.composerProvider) ? shell.composerProvider : providers[0];
+    const providers = eligibleProviders(state);
+    const preferred = requested === "manual" || providers.includes(requested) ? requested : providers[0];
     fillComposerProviders(providers, preferred);
     $("provider-picker").focus();
-    await selectComposerMode();
+    const loading = selectComposerMode();
+    const selection = shell.loadingModels;
+    await loading;
+    if (message && dialog.open && selection === shell.loadingModels && $("composer-status").dataset.kind !== "error") {
+      status("composer-status", message, "error");
+    }
   } catch (error) {
-    if (dialog.open && attempt === shell.loadingModels) status("composer-status", errorMessage(error), "error");
+    if (dialog.open && attempt === shell.loadingModels) {
+      status("composer-status", errorMessage(error), "error");
+      $("composer-model-retry").textContent = "Réessayer";
+      $("composer-model-retry").hidden = false;
+    }
   }
 }
 
@@ -618,9 +727,9 @@ async function selectComposerMode() {
     return;
   }
   ++shell.loadingModels;
-  shell.loadingComposerCatalog = false;
   shell.composerModelsReady = false;
   $("composer-model-retry").hidden = true;
+  status("composer-intro", "Prépare un prompt, envoie-le à Claude ou Gemini, puis colle la réponse dans Brief Studio.");
   $("note-privacy").textContent = "Prépare le prompt à partir des sources actives. Tu pourras le vérifier avant de le copier dans le chat de ton choix.";
   status("composer-status");
   composerControls();
@@ -629,7 +738,7 @@ async function selectComposerMode() {
 function composerControls() {
   const manual = isManualMode();
   const busy = shell.generating || manualBusy;
-  $("provider-picker").disabled = busy || shell.marketRecap || shell.loadingComposerCatalog;
+  $("provider-picker").disabled = busy || shell.marketRecap;
   $("model-field").hidden = shell.marketRecap || manual;
   $("model-picker").disabled = busy || shell.marketRecap || manual || !shell.composerModelsReady;
   $("generate-button").disabled = busy || (!shell.marketRecap && !manual && !shell.composerModelsReady);
@@ -638,16 +747,16 @@ function composerControls() {
 
 async function loadComposerModels() {
   const provider = $("provider-picker").value;
-  if (shell.loadingComposerCatalog || !eligibleProviders(shell.account).includes(provider)) return;
+  if (!eligibleProviders(shell.account).includes(provider)) return;
   const attempt = ++shell.loadingModels;
   const picker = $("model-picker");
   const selected = shell.composerProvider === provider ? picker.value : "";
   shell.composerProvider = provider;
   shell.composerModelsReady = false;
-  shell.loadingComposerCatalog = true;
   $("composer-model-retry").hidden = true;
   composerControls();
   const details = modelProviders[provider];
+  status("composer-intro", `Brief Studio récupère les observations, puis prépare le brief avec ${details.name}.`);
   const billing = provider === "chatgpt" ? "" : " La facturation dépend de ton compte API.";
   $("note-privacy").textContent = `Les observations, la note et les extraits de sources retenus sont transmis à ${details.operator}. La note figure dans l’export. La génération utilise ${details.usage}.` + billing;
   const current = () => $("composer").open && attempt === shell.loadingModels;
@@ -662,12 +771,10 @@ async function loadComposerModels() {
   } catch (error) {
     if (current()) {
       await showComposerError(error, provider, attempt);
-      if (current() && eligibleProviders(shell.account).includes(provider)) $("composer-model-retry").hidden = false;
-    }
-  } finally {
-    if (current()) {
-      shell.loadingComposerCatalog = false;
-      composerControls();
+      if (current() && eligibleProviders(shell.account).includes(provider)) {
+        $("composer-model-retry").textContent = "Recharger les modèles";
+        $("composer-model-retry").hidden = false;
+      }
     }
   }
 }
@@ -708,11 +815,15 @@ async function generate(event) {
     return;
   }
   if (textBytes.encode(note).length > 4000) {
+    $("composer-options").open = true;
     status("composer-status", "Raccourcis la note avant de générer.", "error");
+    $("note").focus();
     return;
   }
   if (sourceURL && (!note || !validHTTPS(sourceURL))) {
+    $("composer-options").open = true;
     status("composer-status", "Ajoute une note et un lien HTTPS valide pour citer cette source.", "error");
+    $(note ? "source-url" : "note").focus();
     return;
   }
   if (manual) {
@@ -728,8 +839,12 @@ async function generate(event) {
     const result = await api("/api/generate", "POST", { provider, model, note, sourceURL, gexMode, marketRecap });
     await showSavedBrief(result);
   } catch (error) {
-    await showComposerError(error, provider);
-    if (gexMode === "with" && error?.status === 422) void refreshMarketSnapshot().catch(() => {});
+    if (marketRecap && error?.status === 409) await refreshComposer(errorMessage(error));
+    else await showComposerError(error, provider);
+    if (gexMode === "with" && error?.status === 422) {
+      $("composer-options").open = true;
+      void refreshMarketSnapshot().catch(() => {});
+    }
   } finally {
     shell.generating = false;
     $("generator").removeAttribute("aria-busy");
@@ -741,10 +856,11 @@ async function generate(event) {
 async function showSavedBrief(result) {
   ++shell.loadingBrief;
   ownBrief(result?.id, result?.document);
+  setLibraryOpen(false);
   $("note").value = "";
   $("source-url").value = "";
   $("composer").close();
-  $("brief").focus();
+  focusBrief();
   status("notice", result.document.marketClosed ? "Synthèse enregistrée." : "Brief enregistré.");
   try {
     await refreshArchive();
@@ -772,13 +888,6 @@ function resetManualDraft() {
   manualControls();
 }
 
-function returnToManualSettings(message = "") {
-  resetManualDraft();
-  $("generator").hidden = false;
-  status("composer-status", message, message ? "error" : "info");
-  $("generate-button").focus();
-}
-
 async function prepareManual(input) {
   const visit = ++manualVisit;
   const current = () => $("composer").open && visit === manualVisit;
@@ -802,8 +911,15 @@ async function prepareManual(input) {
     $("manual-prompt").focus();
   } catch (error) {
     if (!current()) return;
+    if (error?.status === 409) {
+      await refreshComposer(errorMessage(error));
+      return;
+    }
     status("composer-status", errorMessage(error), "error");
-    if (input.gexMode === "with" && error?.status === 422) void refreshMarketSnapshot().catch(() => {});
+    if (input.gexMode === "with" && error?.status === 422) {
+      $("composer-options").open = true;
+      void refreshMarketSnapshot().catch(() => {});
+    }
   } finally {
     if (current()) {
       manualBusy = false;
@@ -847,7 +963,7 @@ async function finishManual(event) {
   } catch (error) {
     if (!current()) return;
     if (error?.status === 410) {
-      returnToManualSettings(errorMessage(error));
+      await refreshComposer(errorMessage(error));
     } else {
       status("composer-status", error?.status === 422 ? "La réponse est invalide. Colle la réponse JSON seule, puis réessaie." : errorMessage(error), "error");
       retry = true;
@@ -946,6 +1062,13 @@ function showUpdate(next) {
   let message = messages[next.status];
   if (next.status === "available" && versionTag) message = `Version ${versionTag} disponible sur GitHub.`;
   if (next.status === "error" && typeof next.message === "string") message = next.message.trim().slice(0, 600) || message;
+  $("update-alert").hidden = !ready;
+  if (ready) {
+    const alert = $("update-alert-message");
+    const readyMessage = versionTag
+      ? `${versionTag} est prête. Ferme puis rouvre Brief Studio pour l’appliquer.` : messages.ready;
+    if (alert.textContent !== readyMessage) alert.textContent = readyMessage;
+  }
   const kind = next.status === "error" ? "error" : "info";
   if ($("updates-status").textContent !== message || $("updates-status").dataset.kind !== kind) {
     status("updates-status", message, kind);
@@ -989,6 +1112,13 @@ async function changeUpdate(preference) {
     updateControls();
     queueUpdateRefresh();
   }
+}
+
+function openUpdates() {
+  closeGuide();
+  $("updates-version").textContent = "Version installée " + (shell.account?.version || "inconnue");
+  if (!$("updates").open) $("updates").showModal();
+  void refreshUpdate();
 }
 
 function readSourceSettings(state, provider) {
@@ -1060,9 +1190,10 @@ function sourceIndicator(provider, saved) {
   const indicator = $(`${provider}-state`);
   const snapshot = saved.snapshot;
   indicator.dataset.active = String(snapshot ? !snapshot.stale : saved.configured);
-  indicator.textContent = snapshot ? "Fichier local"
-    : !saved.configured ? "Désactivée"
-    : saved.persistent ? "Active · sur cet ordinateur" : "Active · pour cette session";
+  const connector = provider === "discord" ? "Bot Discord" : "API X";
+  indicator.textContent = snapshot ? (snapshot.stale ? "Fichier périmé" : "Fichier récent")
+    : !saved.configured ? "Non configuré"
+    : `${connector} · ${saved.persistent ? "coffre système" : "pour cette session"}`;
 }
 
 function showSourceSnapshot(provider, saved) {
@@ -1584,19 +1715,28 @@ async function changeSourceSnapshot(provider, { file, useBird = false } = {}) {
 
 $("sample-button").dataset.id = "sample";
 $("sample-button").addEventListener("click", () => { void selectBrief("sample"); });
-$("guide-button").addEventListener("click", () => openGuide());
+$("welcome-sample").addEventListener("click", () => { void selectBrief("sample"); });
+$("welcome-start").addEventListener("click", openComposer);
+$("welcome-guide").addEventListener("click", openGuide);
+$("history-search").addEventListener("input", renderArchive);
+$("archive-toggle").addEventListener("click", () => setLibraryOpen($("archive").dataset.libraryOpen !== "true"));
+$("archive").addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || $("archive").dataset.libraryOpen !== "true" || !$("archive-toggle").getClientRects().length) return;
+  event.preventDefault();
+  setLibraryOpen(false);
+  $("archive-toggle").focus();
+});
+$("guide-button").addEventListener("click", openGuide);
 $("guide-close").addEventListener("click", closeGuide);
+$("guide-done").addEventListener("click", () => { void completeGuide(); });
 $("guide").addEventListener("close", () => {
-  if (!$("guide").open) completeGuide();
+  if (!$("guide").open) ++guideVisit;
 });
-$("guide").addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && $("guide").dataset.firstRun === "true") closeGuide();
-});
-$("guide-start").addEventListener("click", () => { void openComposer(); });
+$("guide-start").addEventListener("click", openComposer);
 $("guide-accounts").addEventListener("click", openAccount);
 $("guide-sources").addEventListener("click", () => { void openSources(); });
 $("retry-button").addEventListener("click", () => location.reload());
-$("new-button").addEventListener("click", () => { void openComposer(); });
+$("new-button").addEventListener("click", openComposer);
 $("composer-dismiss").addEventListener("click", () => $("composer").close());
 $("composer-close").addEventListener("click", () => $("composer").close());
 $("composer").addEventListener("cancel", (event) => {
@@ -1609,21 +1749,34 @@ $("composer").addEventListener("close", () => {
   }
 });
 $("generator").addEventListener("submit", (event) => { void generate(event); });
+$("generator").addEventListener("invalid", (event) => {
+  if ($("composer-options").contains(event.target)) $("composer-options").open = true;
+}, true);
 $("provider-picker").addEventListener("change", () => { void selectComposerMode(); });
-$("composer-model-retry").addEventListener("click", () => { void loadComposerModels(); });
+$("composer-model-retry").addEventListener("click", () => {
+  if ($("generator").hidden) void refreshComposer();
+  else void loadComposerModels();
+});
 $("gex-mode").addEventListener("change", showGexCoverage);
 $("composer-manage").addEventListener("click", () => {
+  returnToComposer = true;
   $("composer").close();
   openAccount();
 });
 $("manual-result").addEventListener("submit", (event) => { void finishManual(event); });
 $("manual-copy").addEventListener("click", () => { void copyManualPrompt(); });
-$("manual-back").addEventListener("click", () => returnToManualSettings());
+$("manual-back").addEventListener("click", () => { void refreshComposer(); });
 $("manual-close").addEventListener("click", () => $("composer").close());
 $("account-button").addEventListener("click", openAccount);
 $("account-close").addEventListener("click", () => $("account").close());
 $("account").addEventListener("cancel", (event) => { if (modelKeyBusy) event.preventDefault(); });
-$("account").addEventListener("close", forgetModelKeys);
+$("account").addEventListener("close", () => {
+  forgetModelKeys();
+  if (returnToComposer && !$("account").open) {
+    returnToComposer = false;
+    openComposer();
+  }
+});
 $("account-remember").addEventListener("click", () => { void rememberAccount(); });
 $("signout-button").addEventListener("click", () => { void signOut(); });
 for (const provider of apiKeyProviders) {
@@ -1634,12 +1787,8 @@ for (const provider of apiKeyProviders) {
   $(`model-key-remove-${provider}`).addEventListener("click", () => { void changeModelKey(provider, true); });
 }
 window.addEventListener("pagehide", forgetModelKeys);
-$("updates-button").addEventListener("click", () => {
-  closeGuide();
-  $("updates-version").textContent = "Version installée " + (shell.account?.version || "inconnue");
-  $("updates").showModal();
-  void refreshUpdate();
-});
+$("updates-button").addEventListener("click", openUpdates);
+$("update-alert-open").addEventListener("click", openUpdates);
 $("updates-close").addEventListener("click", () => $("updates").close());
 $("updates-check").addEventListener("click", () => { void changeUpdate({ check: true }); });
 $("updates-automatic").addEventListener("change", (event) => { void changeUpdate({ automatic: event.target.checked }); });

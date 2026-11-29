@@ -12,7 +12,7 @@ Les ZIP Mac ciblent macOS 12 Monterey et les versions ultérieures. Choisis ARM6
 2. Garde la fenêtre de lancement ouverte. Ton navigateur affiche Brief Studio. Si besoin, ouvre l’adresse indiquée dans la fenêtre de lancement.
 3. En séance, ouvre **Nouveau brief** et choisis un fournisseur déjà configuré ou **Copier-coller · sans clé API**.
 
-Au premier lancement, **Bien démarrer** explique le parcours de bout en bout et permet d’ouvrir directement les réglages. Tu peux passer le guide et le rouvrir depuis la bibliothèque.
+Avec une bibliothèque vide, choisis **Créer un brief** ou **Voir un exemple**. Ensuite, Brief Studio ouvre le dernier brief et la recherche de la bibliothèque permet de retrouver les précédents. **Bien démarrer** reste accessible depuis la bibliothèque et conduit vers les réglages.
 
 Pendant une fermeture identifiée des futures NQ et ES, **Nouveau brief** propose **Générer la synthèse**. La synthèse factuelle date les dernières cotations vérifiées, indique la référence RTH disponible et s’exporte en HTML. Elle est calculée localement à partir des données publiques et des notes saisies. La 0.3.8 reconnaît les fermetures régulières et le créneau Thanksgiving vérifié du 26 novembre 2026. Durant les autres horaires spéciaux et en séance, le contrôle de fraîcheur habituel s’applique.
 

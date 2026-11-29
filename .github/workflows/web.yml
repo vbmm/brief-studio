@@ -49,6 +49,7 @@ jobs:
           $bundle = Join-Path $build 'Brief-Studio-Web'
           New-Item -ItemType Directory -Path $bundle | Out-Null
           Copy-Item LICENSE $bundle
+          Copy-Item web/ui/newsreader-OFL.txt $bundle
           @'
           Décompresse le ZIP, puis ouvre Brief-Studio-Web.exe.
           Garde la fenêtre de lancement ouverte. Si le navigateur ne s’ouvre

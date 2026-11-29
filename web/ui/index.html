@@ -3,6 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>Brief Studio</title>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
@@ -11,21 +12,31 @@
   <a class="skip" href="#brief">Aller au brief</a>
   <header class="bar">
     <div class="bar-inner">
-      <p class="brand"><span class="brand-symbol" aria-hidden="true">↗</span> Brief Studio</p>
+      <div class="masthead">
+        <p class="brand">Brief Studio</p>
+        <p class="masthead-contracts">Futures NQ / ES</p>
+      </div>
       <div class="bar-actions">
-        <button class="button bar-account" id="sources-button" type="button" disabled>Sources</button>
-        <button class="button bar-account" id="schedule-button" type="button" disabled>Planification</button>
-        <button class="button bar-account" id="account-button" type="button" disabled>Connexions IA</button>
+        <div class="bar-tools" role="group" aria-label="Réglages">
+          <button class="button bar-account" id="sources-button" type="button" disabled>Sources</button>
+          <button class="button bar-account" id="schedule-button" type="button" disabled>Planification</button>
+          <button class="button bar-account" id="account-button" type="button" disabled>Connexions IA</button>
+        </div>
         <button class="button new-button" id="new-button" type="button" disabled><span aria-hidden="true">+</span> Nouveau brief</button>
       </div>
     </div>
   </header>
 
   <div class="shell">
-    <aside class="archive" aria-labelledby="archive-title">
-      <div class="archive-controls">
-        <h2 id="archive-title">Bibliothèque locale</h2>
+    <aside class="archive" id="archive" data-library-open="false" aria-labelledby="archive-title">
+      <h2 id="archive-title">Bibliothèque</h2>
+      <button class="button archive-toggle" id="archive-toggle" type="button" aria-expanded="false" aria-controls="archive-panel">Bibliothèque <span aria-hidden="true">⌄</span></button>
+      <div class="archive-controls" id="archive-panel">
         <nav aria-label="Bibliothèque locale">
+          <label id="history-search-field" class="archive-search" hidden>
+            <span class="screen-reader-only">Rechercher dans les briefs</span>
+            <input id="history-search" type="search" placeholder="Rechercher un brief" autocomplete="off">
+          </label>
           <ul id="brief-list"></ul>
           <p class="empty-library" id="empty-library" hidden>Aucun brief généré.</p>
           <ul class="sample-list">
@@ -33,27 +44,58 @@
             <li><button type="button" id="guide-button" class="archive-entry" disabled>Bien démarrer</button></li>
           </ul>
         </nav>
+        <footer class="archive-footer">
+          <div class="archive-footer-actions">
+            <button class="footer-button" id="updates-button" type="button" disabled>Mises à jour</button>
+            <a class="footer-button" href="https://github.com/vbmm/brief-studio/issues/new" target="_blank" rel="noopener noreferrer" aria-label="Feedback sur GitHub (nouvel onglet)">Feedback</a>
+          </div>
+          <span id="version"></span>
+        </footer>
       </div>
-      <footer class="archive-footer">
-        <button class="footer-button" id="updates-button" type="button" disabled>Mises à jour</button>
-        <a class="footer-button" href="https://github.com/vbmm/brief-studio/issues/new" target="_blank" rel="noopener noreferrer" aria-label="Feedback sur GitHub (nouvel onglet)">Feedback</a>
-        <span id="version"></span>
-      </footer>
     </aside>
 
     <main id="brief" tabindex="-1">
+      <div id="update-alert" class="update-alert" hidden>
+        <p id="update-alert-message" role="status"></p>
+        <button class="button button-secondary" id="update-alert-open" type="button">Voir la mise à jour</button>
+      </div>
       <p class="notice" id="notice" role="status" aria-live="polite">Ouverture de Brief Studio…</p>
-      <button class="button button-secondary" type="button" id="retry-button" hidden>Réessayer</button>
+      <button class="button button-secondary" id="retry-button" type="button" hidden>Réessayer</button>
+      <section class="welcome" id="welcome" aria-labelledby="welcome-title" hidden>
+        <div class="welcome-intro">
+          <h1 id="welcome-title">Ton premier brief NQ / ES</h1>
+          <p>Prépare une lecture de la séance pour le Nasdaq 100 et le S&amp;P 500 et retrouve tes briefs dans la bibliothèque.</p>
+          <div class="welcome-actions">
+            <button class="button button-primary" id="welcome-start" type="button" disabled>Créer un brief</button>
+            <button class="button button-secondary" id="welcome-sample" type="button" disabled>Voir un exemple</button>
+          </div>
+        </div>
+        <aside class="welcome-context" aria-label="Contenu inclus">
+          <h2>Déjà inclus</h2>
+          <ul>
+            <li>Cotations des futures NQ et ES</li>
+            <li>Calendrier économique américain</li>
+            <li>Communiqués de la Fed</li>
+          </ul>
+          <button class="footer-button" id="welcome-guide" type="button" disabled>Bien démarrer</button>
+        </aside>
+      </section>
       <div id="reading" hidden>
         <header class="editorial-head">
-          <div class="report-meta">
-            <span class="contract-tag">NQ / ES</span>
-            <time id="brief-date"></time>
-            <span id="demo-tag" class="demo-tag" hidden>Exemple</span>
+          <div class="edition-meta">
+            <div class="report-meta">
+              <span class="contract-tag">NQ / ES</span>
+              <time id="brief-date"></time>
+              <span id="demo-tag" class="demo-tag" hidden>Exemple</span>
+            </div>
+            <a class="button button-secondary export-action" id="export-link" download>Exporter en HTML <span aria-hidden="true">↓</span></a>
           </div>
           <h1 id="brief-title"></h1>
-          <a class="button button-secondary" id="export-link" download>Exporter en HTML <span aria-hidden="true">↓</span></a>
         </header>
+        <section class="market-observations" id="observations" aria-labelledby="observations-title" hidden>
+          <h2 id="observations-title">Observations du brief</h2>
+          <div class="observation-items" id="observation-items"></div>
+        </section>
         <div class="editorial-grid">
           <article id="brief-text" aria-labelledby="brief-title"></article>
           <nav id="toc" aria-label="Sommaire" hidden>
@@ -71,11 +113,11 @@
       <div class="guide-body">
         <p>Les cotations NQ / ES, le calendrier américain et les communiqués de la Fed sont déjà inclus. Tu peux préparer un premier brief sans ajouter de source ni de clé API.</p>
         <section class="guide-section" aria-labelledby="guide-write-title">
-          <h3 id="guide-write-title">Rédiger ton premier brief</h3>
+          <h3 id="guide-write-title">Créer un brief</h3>
           <ol>
-            <li>Dans <strong>Nouveau brief</strong>, choisis <strong>Copier-coller · sans clé API</strong> et prépare le prompt. Vérifie les extraits et la note avant de les partager.</li>
-            <li>Colle le prompt dans une nouvelle conversation Claude ou Gemini. Copie la <strong>Réponse JSON</strong> du chat dans Brief Studio avant l’expiration indiquée, puis enregistre.</li>
-            <li>Ouvre le brief dans la bibliothèque et clique sur <strong>Exporter en HTML</strong> pour le lire hors ligne ou le partager. La note et les liens retenus font partie de l’export.</li>
+            <li>Ouvre <strong>Nouveau brief</strong> et choisis un fournisseur connecté ou <strong>Copier-coller · sans clé API</strong>.</li>
+            <li>En copier-coller, relis le prompt, colle-le dans Claude ou Gemini, puis importe la <strong>réponse JSON</strong> dans Brief Studio.</li>
+            <li>Retrouve le brief dans la bibliothèque et utilise <strong>Exporter en HTML</strong> pour le partager.</li>
           </ol>
           <p class="fine-print">Si la séance est fermée, le bouton <strong>Générer la synthèse</strong> produit un récapitulatif factuel sans IA.</p>
           <details>
@@ -115,9 +157,11 @@
           <ul id="guide-knowledge-list" hidden></ul>
         </section>
       </div>
+      <p id="guide-status" class="notice" role="status" aria-live="polite" hidden></p>
       <div class="form-actions">
         <button class="button button-secondary" id="guide-close" type="button">Fermer le guide</button>
-        <button class="button button-primary" id="guide-start" type="button">Nouveau brief</button>
+        <button class="button button-secondary" id="guide-start" type="button">Nouveau brief</button>
+        <button class="button button-primary" id="guide-done" type="button">Terminer le guide</button>
       </div>
     </div>
   </dialog>
@@ -125,13 +169,14 @@
   <dialog id="composer" aria-labelledby="composer-title">
     <div class="dialog-content">
       <h2 id="composer-title">Nouveau brief</h2>
+      <p class="composer-intro" id="composer-intro" hidden></p>
       <p id="composer-status" class="notice" role="status" aria-live="polite" hidden></p>
       <button class="button button-secondary" id="composer-model-retry" type="button" hidden>Recharger les modèles</button>
       <p id="needs-account" hidden>Pour rédiger directement depuis Brief Studio, reconnecte ChatGPT ou utilise une clé Claude ou Gemini.</p>
       <form method="post" action="/auth/start" id="composer-signin" hidden>
         <button class="button button-primary" id="composer-connect" type="submit">Continuer avec ChatGPT</button>
       </form>
-      <form id="generator" hidden>
+      <form id="generator" novalidate hidden>
         <div class="field" id="provider-field">
           <label for="provider-picker">Mode de rédaction</label>
           <select id="provider-picker" name="provider" required></select>
@@ -140,23 +185,28 @@
           <label for="model-picker">Modèle</label>
           <select id="model-picker" name="model" required></select>
         </div>
-        <div class="field">
-          <label for="gex-mode">Positionnement dealer</label>
-          <select id="gex-mode" name="gexMode" aria-describedby="gex-coverage">
-            <option value="without">Sans GEX</option>
-            <option value="with">Avec GEX importé</option>
-            <option value="public">Afficher le GEX public</option>
-          </select>
-          <small class="fine-print" id="gex-coverage" aria-live="polite">Les niveaux futures importés sont disponibles quel que soit le mode GEX.</small>
-        </div>
-        <div class="field">
-          <label for="note">Contexte macro <span>· facultatif</span></label>
-          <textarea id="note" name="note" rows="4" maxlength="4000" placeholder="Ex. une publication à surveiller"></textarea>
-        </div>
-        <div class="field">
-          <label for="source-url">Lien de la source <span>· facultatif</span></label>
-          <input id="source-url" name="sourceURL" type="url" maxlength="2048" placeholder="https://…">
-        </div>
+        <details class="configuration" id="composer-options">
+          <summary>Options du brief <span>GEX, note et lien</span></summary>
+          <div class="configuration-body">
+            <div class="field">
+              <label for="gex-mode">Positionnement dealer</label>
+              <select id="gex-mode" name="gexMode" aria-describedby="gex-coverage">
+                <option value="without">Sans GEX</option>
+                <option value="with">Utiliser mon GEX importé</option>
+                <option value="public">Afficher le relevé public différé</option>
+              </select>
+              <small class="fine-print" id="gex-coverage" aria-live="polite">Les niveaux futures importés sont disponibles quel que soit le mode GEX.</small>
+            </div>
+            <div class="field">
+              <label for="note">Contexte macro <span>· facultatif</span></label>
+              <textarea id="note" name="note" rows="3" maxlength="4000" placeholder="Ex. une publication à surveiller"></textarea>
+            </div>
+            <div class="field">
+              <label for="source-url">Lien de la source <span>· facultatif</span></label>
+              <input id="source-url" name="sourceURL" type="url" maxlength="2048" placeholder="https://…">
+            </div>
+          </div>
+        </details>
         <p class="fine-print" id="note-privacy"></p>
         <div class="form-actions">
           <button class="button button-secondary composer-manage" id="composer-manage" type="button" hidden>Connexions IA</button>
@@ -214,25 +264,30 @@
             <p class="fine-print source-action-hint" id="discord-snapshot-summary" hidden></p>
             <p id="discord-snapshot-status" class="notice" role="status" aria-live="polite" hidden></p>
           </div>
-          <p class="fine-print">Pour un brief avec IA, les extraits retenus sont transmis au fournisseur choisi. Leurs liens peuvent figurer dans l’export HTML.</p>
-          <div class="field">
-            <label for="discord-target">Salon Discord</label>
-            <input id="discord-target" type="text" maxlength="256" placeholder="ID ou lien du salon" autocomplete="off" spellcheck="false" autocapitalize="none" required>
-          </div>
-          <div class="field">
-            <label for="discord-token">Jeton du bot Discord</label>
-            <input id="discord-token" type="password" maxlength="4096" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="discord-token-hint">
-            <small class="fine-print" id="discord-token-hint"></small>
-          </div>
-          <label class="source-persist"><input id="discord-persistent" type="checkbox" autocomplete="off"> Garder le jeton sur cet ordinateur</label>
-          <p id="discord-storage-warning" class="fine-print source-action-hint" hidden></p>
-          <div class="source-actions">
-            <button class="button button-primary" id="discord-save" type="submit" aria-label="Enregistrer Discord">Enregistrer</button>
-            <button class="button button-secondary" id="discord-test" type="button" aria-label="Tester Discord">Tester</button>
-            <button class="source-disconnect" id="discord-remove" type="button" aria-label="Déconnecter Discord" hidden>Déconnecter</button>
-          </div>
-          <p id="discord-action-hint" class="fine-print source-action-hint" hidden></p>
-          <p id="discord-status" class="notice" role="status" aria-live="polite" hidden></p>
+          <p class="fine-print">Les extraits retenus peuvent être transmis à l’IA. Leurs liens peuvent figurer dans l’export.</p>
+          <details class="configuration source-setup">
+            <summary>Connecter un bot Discord</summary>
+            <div class="configuration-body">
+              <div class="field">
+                <label for="discord-target">Salon Discord</label>
+                <input id="discord-target" type="text" maxlength="256" placeholder="ID ou lien du salon" autocomplete="off" spellcheck="false" autocapitalize="none" required>
+              </div>
+              <div class="field">
+                <label for="discord-token">Jeton du bot Discord</label>
+                <input id="discord-token" type="password" maxlength="4096" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="discord-token-hint">
+                <small class="fine-print" id="discord-token-hint"></small>
+              </div>
+              <label class="source-persist"><input id="discord-persistent" type="checkbox" autocomplete="off"> Garder le jeton sur cet ordinateur</label>
+              <p id="discord-storage-warning" class="fine-print source-action-hint" hidden></p>
+              <div class="source-actions">
+                <button class="button button-primary" id="discord-save" type="submit" aria-label="Enregistrer Discord">Enregistrer</button>
+                <button class="button button-secondary" id="discord-test" type="button" aria-label="Tester Discord">Tester</button>
+                <button class="source-disconnect" id="discord-remove" type="button" aria-label="Déconnecter Discord" hidden>Déconnecter</button>
+              </div>
+              <p id="discord-action-hint" class="fine-print source-action-hint" hidden></p>
+              <p id="discord-status" class="notice" role="status" aria-live="polite" hidden></p>
+            </div>
+          </details>
         </form>
 
         <form class="source-form" id="source-x" aria-labelledby="x-title" autocomplete="off">
@@ -251,25 +306,31 @@
             <p class="fine-print source-action-hint" id="x-snapshot-summary" hidden></p>
             <p id="x-snapshot-status" class="notice" role="status" aria-live="polite" hidden></p>
           </div>
-          <p class="fine-print">Le brief et l’export conservent les liens. Des extraits publics retenus peuvent entrer dans le contexte IA. X peut facturer le test et la génération en mode API.</p>
-          <div class="field">
-            <label for="x-target">Comptes X <span>séparés par des virgules</span></label>
-            <input id="x-target" type="text" maxlength="256" placeholder="@deitaone, @autre" autocomplete="off" spellcheck="false" autocapitalize="none" required>
-          </div>
-          <div class="field">
-            <label for="x-token">Jeton Bearer X</label>
-            <input id="x-token" type="password" maxlength="4096" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="x-token-hint">
-            <small class="fine-print" id="x-token-hint"></small>
-          </div>
-          <label class="source-persist"><input id="x-persistent" type="checkbox" autocomplete="off"> Garder le jeton sur cet ordinateur</label>
-          <p id="x-storage-warning" class="fine-print source-action-hint" hidden></p>
-          <div class="source-actions">
-            <button class="button button-primary" id="x-save" type="submit" aria-label="Enregistrer X">Enregistrer</button>
-            <button class="button button-secondary" id="x-test" type="button" aria-label="Tester X">Tester</button>
-            <button class="source-disconnect" id="x-remove" type="button" aria-label="Déconnecter X" hidden>Déconnecter</button>
-          </div>
-          <p id="x-action-hint" class="fine-print source-action-hint" hidden></p>
-          <p id="x-status" class="notice" role="status" aria-live="polite" hidden></p>
+          <p class="fine-print">L’IA peut recevoir les extraits publics retenus. Le brief et son export conservent les liens.</p>
+          <details class="configuration source-setup">
+            <summary>Connecter l’API X</summary>
+            <div class="configuration-body">
+              <p class="fine-print">X peut facturer les lectures via son API pendant le test et la génération.</p>
+              <div class="field">
+                <label for="x-target">Comptes X <span>séparés par des virgules</span></label>
+                <input id="x-target" type="text" maxlength="256" placeholder="@deitaone, @autre" autocomplete="off" spellcheck="false" autocapitalize="none" required>
+              </div>
+              <div class="field">
+                <label for="x-token">Jeton Bearer X</label>
+                <input id="x-token" type="password" maxlength="4096" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="x-token-hint">
+                <small class="fine-print" id="x-token-hint"></small>
+              </div>
+              <label class="source-persist"><input id="x-persistent" type="checkbox" autocomplete="off"> Garder le jeton sur cet ordinateur</label>
+              <p id="x-storage-warning" class="fine-print source-action-hint" hidden></p>
+              <div class="source-actions">
+                <button class="button button-primary" id="x-save" type="submit" aria-label="Enregistrer X">Enregistrer</button>
+                <button class="button button-secondary" id="x-test" type="button" aria-label="Tester X">Tester</button>
+                <button class="source-disconnect" id="x-remove" type="button" aria-label="Déconnecter X" hidden>Déconnecter</button>
+              </div>
+              <p id="x-action-hint" class="fine-print source-action-hint" hidden></p>
+              <p id="x-status" class="notice" role="status" aria-live="polite" hidden></p>
+            </div>
+          </details>
         </form>
         <section class="source-form market-source" id="source-market" aria-labelledby="market-title">
           <div class="source-heading">
