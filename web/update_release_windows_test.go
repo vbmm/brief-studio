@@ -155,6 +155,174 @@ func TestWindowsPackagedUpdate(t *testing.T) {
 	})
 }
 
+func TestWindowsLiveStableUpdate(t *testing.T) {
+	if os.Getenv("BRIEF_LIVE_UPDATE") != "1" {
+		t.Skip("requires the live stable GitHub releases")
+	}
+	const sourceVersion = "0.6.1"
+	const targetVersion = "0.6.2"
+	const targetTag = "v" + targetVersion
+	target := nativeUpdateTarget()
+	archive := readWindowsPublicReleaseZIP(t, target, "v"+sourceVersion)
+	launcher := extractWindowsReleaseLauncher(t, archive, sourceVersion, target)
+	appData, profile, updateDir := windowsReleaseProfile(t, target)
+
+	original := startWindowsReleaseAppWithNetwork(t, launcher, appData, profile, sourceVersion, true)
+	original.api(t, http.MethodPost, "/api/onboarding", struct{}{}, http.StatusNoContent, nil)
+	assertWindowsLiveNotes(t, original, sourceVersion, false, "Stoic", "Walter")
+	library, err := openLibrary(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	brief := engine.Sample()
+	brief.Title = "Brief de contrôle NQ / ES"
+	cutoff := time.Date(2026, time.November, 26, 13, 0, 0, 0, time.UTC)
+	brief.GeneratedAt = cutoff.Format(time.RFC3339)
+	brief.Context = &engine.ContextSnapshot{
+		Schema: engine.ContextSchema,
+		Cutoff: cutoff,
+		Instruments: map[string]engine.ContextInstrument{
+			"NQ": {Quote: &engine.ContextQuote{Price: 20100.25, ObservedAt: cutoff.Add(-10 * time.Minute), Status: "fresh"}},
+			"ES": {RTH: &engine.ContextRTH{Date: "2026-11-25", Low: 5860.50, High: 5921.25, Close: 5914.25}},
+		},
+	}
+	briefID, err := library.save(brief)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var update updateState
+	deadline := time.Now().Add(140 * time.Second)
+	for time.Now().Before(deadline) {
+		original.api(t, http.MethodGet, "/api/update", nil, http.StatusOK, &update)
+		if !update.Supported || !update.Automatic {
+			t.Fatal("automatic updates are disabled on the fresh Windows profile")
+		}
+		if update.Status == "ready" {
+			break
+		}
+		if update.Status == "error" || update.Status == "current" || update.Status == "available" {
+			t.Fatalf("automatic updater reported %s for %q: %s", update.Status, update.Tag, update.Message)
+		}
+		time.Sleep(time.Second)
+	}
+	if update.Status != "ready" || update.Tag != targetTag {
+		t.Fatalf("automatic updater did not stage %s: %s for %q", targetTag, update.Status, update.Tag)
+	}
+	pending := readUpdatePayload(updateDir, "pending")
+	if pending.Tag != targetTag {
+		t.Fatalf("unexpected pending manifest: %q", pending.Tag)
+	}
+	if _, err := checkedUpdatePayload(updateDir, target, pending); err != nil {
+		t.Fatalf("cannot verify downloaded executable: %v", err)
+	}
+	t.Logf("Windows %s automatically staged %s from GitHub", target.architecture, targetTag)
+	original.stop()
+
+	updated := startWindowsReleaseAppWithNetwork(t, launcher, appData, profile, targetVersion, true)
+	if active := readUpdatePayload(updateDir, "active"); active != pending {
+		t.Fatal("the original launcher did not promote the downloaded executable")
+	}
+	if readUpdatePayload(updateDir, "pending").valid() {
+		t.Fatal("pending state remained after activation")
+	}
+	assertWindowsLiveNotes(t, updated, targetVersion, true, "L’essentiel", "Claude", "Gemini")
+	var preserved engine.Document
+	updated.api(t, http.MethodGet, "/api/briefs/"+briefID, nil, http.StatusOK, &preserved)
+	if preserved.Schema != brief.Schema || preserved.Title != brief.Title || preserved.Text != brief.Text {
+		t.Fatal("the update changed the saved brief")
+	}
+	checkWindowsReleaseNewsInEdge(t, updated, "initial")
+	assertWindowsLiveNotes(t, updated, targetVersion, false, "L’essentiel", "Claude", "Gemini")
+	updated.stop()
+
+	restarted := startWindowsReleaseAppWithNetwork(t, launcher, appData, profile, targetVersion, true)
+	assertWindowsLiveNotes(t, restarted, targetVersion, false, "L’essentiel", "Claude", "Gemini")
+	checkWindowsReleaseNewsInEdge(t, restarted, "acknowledged")
+	t.Logf("The same %s launcher installed %s, retained the brief and guide state, and did not mark acknowledged notes unread after restarting", sourceVersion, targetTag)
+}
+
+func readWindowsPublicReleaseZIP(t *testing.T, target updateTarget, tag string) []byte {
+	t.Helper()
+	client := &http.Client{Timeout: 40 * time.Second, CheckRedirect: checkUpdateRedirect}
+	const releaseTagAPI = "https://api.github.com/repos/vbmm/brief-studio/releases/tags/"
+	metadataResponse, err := client.Get(releaseTagAPI + tag)
+	if err != nil {
+		t.Fatalf("could not read stable GitHub release metadata for %s", tag)
+	}
+	defer metadataResponse.Body.Close()
+	var metadata githubRelease
+	if metadataResponse.StatusCode != http.StatusOK ||
+		json.NewDecoder(io.LimitReader(metadataResponse.Body, 2<<20)).Decode(&metadata) != nil ||
+		metadata.Tag != tag || metadata.Draft || metadata.Prerelease {
+		t.Fatalf("expected public stable metadata for %s, HTTP %d", tag, metadataResponse.StatusCode)
+	}
+	asset, ok := metadata.updateAsset(target)
+	if !ok {
+		t.Fatalf("no SHA-256-verified %s asset for %s", target.architecture, tag)
+	}
+	response, err := client.Get(releaseDownloads + tag + "/" + asset.Name)
+	if err != nil {
+		t.Fatalf("could not download public release asset %s", asset.Name)
+	}
+	defer response.Body.Close()
+	archive, err := io.ReadAll(io.LimitReader(response.Body, asset.Size+1))
+	if err != nil || response.StatusCode != http.StatusOK || int64(len(archive)) != asset.Size ||
+		fmt.Sprintf("sha256:%x", sha256.Sum256(archive)) != asset.Digest {
+		t.Fatalf("public asset %s did not match GitHub metadata, HTTP %d", asset.Name, response.StatusCode)
+	}
+	t.Logf("Verified public %s against GitHub SHA-256", asset.Name)
+	return archive
+}
+
+func assertWindowsLiveNotes(t *testing.T, app *windowsReleaseApp, version string, unread bool, expectedHighlights ...string) {
+	t.Helper()
+	var state struct {
+		OnboardingComplete bool               `json:"onboardingComplete"`
+		ReleaseNotes       *releaseNotesState `json:"releaseNotes"`
+	}
+	app.api(t, http.MethodGet, "/api/state", nil, http.StatusOK, &state)
+	if !state.OnboardingComplete {
+		t.Fatal("onboarding completion did not survive")
+	}
+	if state.ReleaseNotes == nil || state.ReleaseNotes.Version != version || state.ReleaseNotes.Unread != unread {
+		t.Fatalf("release notes for %s should have unread=%t: %+v", version, unread, state.ReleaseNotes)
+	}
+	highlights := strings.Join(state.ReleaseNotes.Highlights, "\n")
+	for _, expected := range expectedHighlights {
+		if !strings.Contains(highlights, expected) {
+			t.Fatalf("release notes for %s did not contain %q", version, expected)
+		}
+	}
+}
+
+func checkWindowsReleaseNewsInEdge(t *testing.T, app *windowsReleaseApp, scenario string) {
+	t.Helper()
+	edge := ""
+	for _, variable := range []string{"ProgramFiles(x86)", "ProgramFiles", "ProgramW6432"} {
+		if root := os.Getenv(variable); root != "" {
+			candidate := filepath.Join(root, "Microsoft", "Edge", "Application", "msedge.exe")
+			if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+				edge = candidate
+				break
+			}
+		}
+	}
+	if edge == "" {
+		t.Fatal("Microsoft Edge is unavailable on this runner")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 55*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "node", os.Getenv("BRIEF_EDGE_SCRIPT"), edge, t.TempDir(), scenario)
+	// Keep the local bootstrap key out of workflow logs and command lines.
+	cmd.Stdin = strings.NewReader(app.launchURL)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("Microsoft Edge release-notes check (%s): %v. %s", scenario, err, output)
+	}
+	t.Logf("Native Windows UI: %s", strings.TrimSpace(string(output)))
+}
+
 func readWindowsUpdateZIP(t *testing.T, path string, target updateTarget) ([]byte, string) {
 	t.Helper()
 	name := filepath.Base(path)
@@ -267,17 +435,26 @@ func (out *windowsReleaseBootOutput) Write(p []byte) (int, error) {
 }
 
 type windowsReleaseApp struct {
-	base   string
-	client *http.Client
-	stop   func()
+	launchURL string
+	base      string
+	client    *http.Client
+	stop      func()
 }
 
 func startWindowsReleaseApp(t *testing.T, launcher, appData, profile, wantVersion string) *windowsReleaseApp {
 	t.Helper()
+	return startWindowsReleaseAppWithNetwork(t, launcher, appData, profile, wantVersion, false)
+}
+
+func startWindowsReleaseAppWithNetwork(t *testing.T, launcher, appData, profile, wantVersion string, allowNetwork bool) *windowsReleaseApp {
+	t.Helper()
 	cmd := exec.Command(launcher, "--no-browser")
-	// Keep the packaged process isolated, including its periodic GitHub check.
-	proxy := "http://127.0.0.1:1"
-	cmd.Env = append(os.Environ(), "LOCALAPPDATA="+appData, "HTTP_PROXY="+proxy, "HTTPS_PROXY="+proxy, "NO_PROXY=127.0.0.1")
+	cmd.Env = append(os.Environ(), "LOCALAPPDATA="+appData)
+	if !allowNetwork {
+		// Keep fixture runs isolated, including their periodic GitHub check.
+		proxy := "http://127.0.0.1:1"
+		cmd.Env = append(cmd.Env, "HTTP_PROXY="+proxy, "HTTPS_PROXY="+proxy, "NO_PROXY=127.0.0.1")
+	}
 	boot := &windowsReleaseBootOutput{ready: make(chan []string, 1)}
 	cmd.Stdout = boot
 	var stderr bytes.Buffer
@@ -347,7 +524,7 @@ func startWindowsReleaseApp(t *testing.T, launcher, appData, profile, wantVersio
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := &windowsReleaseApp{base: addr[1], client: &http.Client{Jar: jar, Timeout: 4 * time.Second}, stop: stop}
+	app := &windowsReleaseApp{base: addr[1], launchURL: addr[1] + "/#key=" + addr[2], client: &http.Client{Jar: jar, Timeout: 4 * time.Second}, stop: stop}
 	app.api(t, http.MethodPost, "/api/bootstrap", map[string]string{"key": addr[2]}, http.StatusNoContent, nil)
 	var state struct {
 		Version string `json:"version"`
