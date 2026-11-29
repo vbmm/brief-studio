@@ -46,7 +46,23 @@ func TestWindowsPackagedUpdate(t *testing.T) {
 		appData, profile, updateDir := windowsReleaseProfile(t, target)
 		const channel = "123456789012345678"
 		const fixtureToken = "test-only-windows-release-token"
+		assertStartupState := func(app *windowsReleaseApp, version string, guideComplete, notesUnread bool) {
+			t.Helper()
+			var state struct {
+				OnboardingComplete *bool              `json:"onboardingComplete"`
+				ReleaseNotes       *releaseNotesState `json:"releaseNotes"`
+			}
+			app.api(t, http.MethodGet, "/api/state", nil, http.StatusOK, &state)
+			if state.OnboardingComplete == nil || *state.OnboardingComplete != guideComplete {
+				t.Fatalf("unexpected onboarding state for %s, want complete=%v", version, guideComplete)
+			}
+			if state.ReleaseNotes == nil || state.ReleaseNotes.Version != version ||
+				state.ReleaseNotes.Unread != notesUnread || len(state.ReleaseNotes.Highlights) == 0 {
+				t.Fatalf("unexpected release notes for %s, want unread=%v: %+v", version, notesUnread, state.ReleaseNotes)
+			}
+		}
 		original := startWindowsReleaseApp(t, launcher, appData, profile, releaseVersion)
+		assertStartupState(original, releaseVersion, false, false)
 		var preference updateState
 		original.api(t, http.MethodGet, "/api/update", nil, http.StatusOK, &preference)
 		if !preference.Supported || !preference.Automatic {
@@ -78,20 +94,29 @@ func TestWindowsPackagedUpdate(t *testing.T) {
 			t.Fatal("pending state remained after activation")
 		}
 
-		var state struct {
-			OnboardingComplete bool `json:"onboardingComplete"`
+		assertStartupState(updated, candidateVersion, true, true)
+		page, err := updated.client.Get(updated.base + "/")
+		if err != nil {
+			t.Fatal(err)
 		}
-		updated.api(t, http.MethodGet, "/api/state", nil, http.StatusOK, &state)
-		if !state.OnboardingComplete {
-			t.Fatal("the update lost the prior profile's settings")
+		html, err := io.ReadAll(io.LimitReader(page.Body, 1<<20))
+		_ = page.Body.Close()
+		if err != nil || page.StatusCode != http.StatusOK || !bytes.Contains(html, []byte(`<dialog id="release-news"`)) {
+			t.Fatalf("the updated app did not serve its release notes dialog, HTTP %d: %v", page.StatusCode, err)
 		}
-		var preserved engine.Document
-		updated.api(t, http.MethodGet, "/api/briefs/"+briefID, nil, http.StatusOK, &preserved)
-		if preserved.Schema != brief.Schema || preserved.Title != brief.Title || preserved.Text != brief.Text {
-			t.Fatal("the update changed the saved brief")
+		assertSavedProfile := func(app *windowsReleaseApp) {
+			t.Helper()
+			var preserved engine.Document
+			app.api(t, http.MethodGet, "/api/briefs/"+briefID, nil, http.StatusOK, &preserved)
+			if preserved.Schema != brief.Schema || preserved.Title != brief.Title || preserved.Text != brief.Text {
+				t.Fatal("the update changed the saved brief")
+			}
+			var restoredSources map[string]sourceStatus
+			app.api(t, http.MethodGet, "/api/sources", nil, http.StatusOK, &restoredSources)
+			assertWindowsDiscordState(t, restoredSources["discord"], channel)
 		}
-		updated.api(t, http.MethodGet, "/api/sources", nil, http.StatusOK, &sources)
-		assertWindowsDiscordState(t, sources["discord"], channel)
+		assertSavedProfile(updated)
+		updated.api(t, http.MethodPost, "/api/release-notes/seen", map[string]string{"version": candidateVersion}, http.StatusNoContent, nil)
 
 		updated.api(t, http.MethodPost, "/api/update", map[string]bool{"automatic": false}, http.StatusOK, &preference)
 		if !preference.Supported || preference.Automatic {
@@ -99,12 +124,12 @@ func TestWindowsPackagedUpdate(t *testing.T) {
 		}
 		updated.stop()
 		restarted := startWindowsReleaseApp(t, launcher, appData, profile, candidateVersion)
+		assertStartupState(restarted, candidateVersion, true, false)
 		restarted.api(t, http.MethodGet, "/api/update", nil, http.StatusOK, &preference)
 		if !preference.Supported || preference.Automatic {
 			t.Fatal("the disabled update preference did not survive restart")
 		}
-		restarted.api(t, http.MethodGet, "/api/sources", nil, http.StatusOK, &sources)
-		assertWindowsDiscordState(t, sources["discord"], channel)
+		assertSavedProfile(restarted)
 		restarted.stop()
 	})
 
