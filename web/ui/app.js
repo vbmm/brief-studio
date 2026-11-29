@@ -4,7 +4,10 @@ const $ = (id) => document.getElementById(id);
 const shell = { account: null, selected: null, archive: [], loadingArchive: 0, loadingBrief: 0, loadingModels: 0, generating: false,
   marketRecap: false, composerProvider: "", composerModelsReady: false };
 const labelDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short" });
-const labelSessionDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "UTC" });
+const labelBriefDate = new Intl.DateTimeFormat("fr-FR", {
+  day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short",
+});
+const labelRangeDate = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short", timeZone: "UTC" });
 const labelPrice = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const textBytes = new TextEncoder();
 const idPattern = /^[A-Za-z0-9_-]{1,128}$/;
@@ -264,36 +267,120 @@ function focusBrief() {
   window.scrollTo(0, 0);
 }
 
-function showObservations(context) {
-  const items = document.createDocumentFragment();
-  const cutoff = context?.schema === "brief-studio/context/v1" && typeof context.cutoff === "string" ? Date.parse(context.cutoff) : NaN;
-  for (const [symbol, name] of [["NQ", "Nasdaq 100"], ["ES", "S&P 500"]]) {
-    const instrument = context?.instruments?.[symbol];
-    const quote = instrument?.quote;
-    const rth = instrument?.rth;
-    const quoteDate = typeof quote?.observedAt === "string" ? Date.parse(quote.observedAt) : NaN;
-    const hasQuote = quoteDate > 0 && quoteDate <= cutoff && Number.isFinite(quote.price) && quote.price > 0;
-    const sessionDay = typeof rth?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rth.date) ? Date.parse(rth.date) : NaN;
-    const hasSession = sessionDay > 0 && sessionDay <= cutoff && Number.isFinite(rth?.close) && rth.close > 0;
-    if (!hasQuote && !hasSession) continue;
-    const card = node("article");
-    card.className = "observation-card";
-    const heading = node("p", `${symbol} · ${name}`);
-    heading.className = "observation-name";
-    const price = node("p", labelPrice.format(hasQuote ? quote.price : rth.close));
-    price.className = "observation-price";
-    const date = node("time", hasQuote ? labelDate.format(quoteDate) : labelSessionDate.format(sessionDay));
-    date.dateTime = hasQuote ? quote.observedAt : rth.date;
-    const note = node("p", hasQuote ? "Observé le " : "Clôture RTH du ");
-    note.className = "observation-note";
-    note.append(date);
-    const { label, url } = instrument?.source || {};
-    if (typeof label === "string" && label.trim() && label.length <= 240) note.append(" · ", sourceLink(label, url));
-    card.append(heading, price, note);
-    items.append(card);
+function briefTime(value) {
+  const time = node("time", labelBriefDate.format(Date.parse(value)));
+  time.dateTime = value;
+  return time;
+}
+
+function observationCard(symbol, name, instrument, cutoff) {
+  const quote = instrument?.quote;
+  const quoteDate = typeof quote?.observedAt === "string" ? Date.parse(quote.observedAt) : NaN;
+  const hasQuote = quoteDate > 0 && quoteDate <= cutoff && Number.isFinite(quote.price) && quote.price > 0;
+  const rth = instrument?.rth;
+  const sessionDay = typeof rth?.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(rth.date) ? Date.parse(rth.date) : NaN;
+  const hasSession = sessionDay > 0 && sessionDay <= cutoff && Number.isFinite(rth?.close) && rth.close > 0;
+
+  const card = node("div");
+  card.className = "observation-card";
+  card.dataset.instrument = symbol;
+  const heading = node("h3", symbol + " · " + name);
+  heading.className = "observation-name";
+  card.append(heading);
+
+  const note = node("p");
+  note.className = "observation-note";
+  if (!hasQuote && !hasSession) {
+    note.textContent = "Observation indisponible";
+    card.append(note);
+    return card;
   }
-  $("observations").hidden = !items.childNodes.length;
-  $("observation-items").replaceChildren(items);
+
+  const price = node("p", labelPrice.format(hasQuote ? quote.price : rth.close));
+  price.className = "observation-price";
+  if (hasQuote) {
+    const label = quote.status === "last_observation" ? "Dernière cotation · " : "Cotation différée · ";
+    note.append(label, briefTime(quote.observedAt));
+  } else {
+    const date = node("time", labelRangeDate.format(sessionDay));
+    date.dateTime = rth.date;
+    note.append("Clôture RTH du ", date);
+  }
+  card.append(price, note);
+  if (hasSession && Number.isFinite(rth.low) && rth.low > 0 && Number.isFinite(rth.high) &&
+      rth.low <= rth.close && rth.close <= rth.high) {
+    const range = node("p");
+    range.className = "observation-range";
+    const date = node("time", labelRangeDate.format(sessionDay));
+    date.dateTime = rth.date;
+    range.append("RTH du ", date, " · ", labelPrice.format(rth.low), " à ", labelPrice.format(rth.high));
+    card.append(range);
+  }
+  const { label, url } = instrument?.source || {};
+  if (typeof label === "string" && label.trim() && label.length <= 240) {
+    const source = node("p");
+    source.className = "observation-source";
+    source.append(sourceLink(label, url));
+    card.append(source);
+  }
+  return card;
+}
+
+function showQuickCalendar(context, cutoff) {
+  const calendar = $("quick-calendar");
+  calendar.hidden = !Number.isFinite(cutoff);
+  calendar.replaceChildren();
+  if (calendar.hidden) return;
+
+  const now = Date.now();
+  let next = null;
+  let nextDate = Infinity;
+  const entries = Array.isArray(context.calendar) ? context.calendar.slice(0, 64) : [];
+  for (const event of entries) {
+    if (typeof event?.title !== "string" || !event.title.trim() || event.title.length > 240 ||
+        typeof event.scheduledAt !== "string") continue;
+    const date = Date.parse(event.scheduledAt);
+    if (date > cutoff && date > now && date < nextDate) {
+      next = event;
+      nextDate = date;
+    }
+  }
+  calendar.append(node("strong", "Calendrier du relevé"));
+  if (next) {
+    calendar.append(sourceLink(next.title, next.source?.url), " · ", briefTime(next.scheduledAt));
+  } else {
+    const summary = entries.length ? "Aucun horaire à venir dans ce relevé." : "Pas d’horaire archivé dans ce relevé.";
+    calendar.append(summary);
+  }
+  if (Array.isArray(context.calendarMissing) && context.calendarMissing.length) {
+    const coverage = node("span", "Couverture partielle");
+    coverage.className = "quick-calendar-coverage";
+    calendar.append(coverage);
+  }
+}
+
+function showQuickBrief(brief, sample) {
+  const context = brief.context;
+  const cutoff = context?.schema === "brief-studio/context/v1" && typeof context.cutoff === "string"
+    ? Date.parse(context.cutoff) : NaN;
+  const hasContext = cutoff > 0 && cutoff <= Date.now() && !sample;
+  $("quick-session").textContent = sample ? "Exemple · données fictives"
+    : brief.marketClosed === true ? "Synthèse de marché fermé"
+    : hasContext ? "Brief de séance" : "Édition archivée";
+  $("quick-cutoff-label").hidden = !hasContext;
+  if (hasContext) {
+    $("quick-cutoff").dateTime = context.cutoff;
+    $("quick-cutoff").textContent = labelBriefDate.format(cutoff);
+  }
+  $("quick-fallback").hidden = hasContext;
+  const items = $("observation-items");
+  items.hidden = !hasContext;
+  items.replaceChildren();
+  if (hasContext) {
+    items.append(observationCard("NQ", "Nasdaq 100", context.instruments?.NQ, cutoff),
+      observationCard("ES", "S&P 500", context.instruments?.ES, cutoff));
+  }
+  showQuickCalendar(context, hasContext ? cutoff : NaN);
 }
 
 function ownBrief(id, brief) {
@@ -316,7 +403,7 @@ function ownBrief(id, brief) {
   $("toc-items").replaceChildren(contents);
   $("toc").parentElement.classList.toggle("no-toc", $("toc").hidden);
   $("export-link").href = briefPath(id) + "/export";
-  showObservations(brief.context);
+  showQuickBrief(brief, id === "sample");
   $("welcome").hidden = true;
   $("reading").hidden = false;
   for (const entry of document.querySelectorAll(".archive-entry")) {

@@ -99,7 +99,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
   display: grid; grid-template-columns: clamp(12rem, 18vw, 16rem) minmax(0, 1fr);
 }
 .archive { min-width: 0; border-inline-end: 1px solid var(--line); padding: 2rem 1.3rem 2rem 0; }
-.archive h2, #toc h2, .market-observations > h2, .welcome-context h2 {
+.archive h2, #toc h2, .welcome-context h2 {
   color: var(--muted); margin: 0 0 .75rem; font: 650 .71rem/1.35 var(--mono);
   letter-spacing: .09em; text-transform: uppercase;
 }
@@ -156,15 +156,28 @@ h1 {
 .contract-tag { color: var(--accent); font-weight: 700; letter-spacing: .04em; }
 .demo-tag { color: var(--warning); background: var(--warning-wash); padding: .2rem .38rem; font: 650 .72rem/1 var(--sans); }
 .export-action { font-size: .79rem; min-height: 2.12rem; padding: .35rem .55rem; }
-.market-observations { margin: 1.1rem 0 .25rem; }
-.market-observations > h2 { margin-bottom: .5rem; }
-.observation-items { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); border-block: 1px solid var(--line); }
-.observation-card { padding: .6rem .82rem; min-width: 0; background: var(--surface); }
-.observation-card + .observation-card { border-inline-start: 1px solid var(--line); }
-.observation-card p { margin: 0; }
-.observation-name { color: var(--accent); font: 650 .78rem/1.4 var(--mono); }
-.observation-price { color: var(--ink); font: 550 1.9rem/1.12 var(--serif); font-variant-numeric: tabular-nums; }
-.observation-note { color: var(--muted); font-size: .8rem; overflow-wrap: anywhere; }
+.market-observations {
+  margin: 1rem 0 .25rem; padding: .72rem clamp(.65rem, 2.1vw, 1.15rem) .68rem;
+  border: 1px solid var(--line); border-top: 2px solid var(--rule); background: var(--surface);
+}
+.quick-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .15rem .75rem; }
+.market-observations > .quick-head h2 { margin: 0; color: var(--ink); font: 570 1.7rem/1.04 var(--serif); }
+.quick-session { margin: 0; color: var(--accent); font-size: .76rem; font-weight: 650; }
+.quick-cutoff, .quick-fallback { margin: .17rem 0 .58rem; color: var(--muted); font-size: .78rem; }
+.observation-items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-block: 1px solid var(--line); }
+.observation-card { padding: .47rem .58rem .5rem 0; min-width: 0; }
+.observation-card + .observation-card { border-inline-start: 1px solid var(--line); padding-inline: .58rem 0; }
+.observation-card p, .observation-card h3 { margin: 0; }
+.observation-name { color: var(--accent); font: 650 .75rem/1.4 var(--mono); }
+.observation-price { color: var(--ink); font: 550 1.56rem/1.12 var(--serif); font-variant-numeric: tabular-nums; }
+.observation-note, .observation-range, .observation-source { color: var(--muted); font-size: .73rem; overflow-wrap: anywhere; }
+.observation-card .observation-range { margin-top: .16rem; }
+.quick-footer { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: .3rem 1rem; padding-top: .45rem; }
+.quick-calendar { flex: 1 1 14rem; margin: 0; font-size: .8rem; overflow-wrap: anywhere; }
+.quick-calendar strong { display: block; color: var(--muted); font-size: .74rem; }
+.quick-calendar-coverage { display: block; color: var(--muted); font-size: .74rem; }
+.quick-link { display: inline-flex; align-items: center; gap: .35rem; min-height: 1.75rem; font-size: .82rem; font-weight: 650; }
+#brief-text { scroll-margin-top: .7rem; }
 
 .editorial-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(8rem, 11rem); gap: clamp(1rem, 3vw, 2.5rem); }
 .editorial-grid.no-toc { grid-template-columns: minmax(0, 1fr); }
@@ -327,7 +340,6 @@ dialog p { margin: 0 0 .86rem; }
 @media (max-width: 25rem) {
   .schedule-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .report-meta { gap: .3rem .58rem; }
-  .observation-card + .observation-card { border-inline-start: 0; border-top: 1px solid var(--line); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

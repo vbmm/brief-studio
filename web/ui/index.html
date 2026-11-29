@@ -96,12 +96,21 @@
           </div>
           <h1 id="brief-title"></h1>
         </header>
-        <section class="market-observations" id="observations" aria-labelledby="observations-title" hidden>
-          <h2 id="observations-title">Observations du brief</h2>
+        <section class="market-observations" id="observations" aria-labelledby="observations-title">
+          <div class="quick-head">
+            <h2 id="observations-title">L’essentiel</h2>
+            <p class="quick-session" id="quick-session"></p>
+          </div>
+          <p class="quick-cutoff" id="quick-cutoff-label" hidden>Relevé du <time id="quick-cutoff"></time></p>
+          <p class="quick-fallback" id="quick-fallback" hidden>Les repères NQ et ES de cette édition figurent dans le brief complet.</p>
           <div class="observation-items" id="observation-items"></div>
+          <div class="quick-footer">
+            <p class="quick-calendar" id="quick-calendar" hidden></p>
+            <a class="quick-link" id="read-full-brief" href="#brief-text">Lire le brief complet <span aria-hidden="true">↓</span></a>
+          </div>
         </section>
         <div class="editorial-grid">
-          <article id="brief-text" aria-labelledby="brief-title"></article>
+          <article id="brief-text" aria-labelledby="brief-title" tabindex="-1"></article>
           <nav id="toc" aria-label="Sommaire" hidden>
             <h2>Sommaire</h2>
             <ul id="toc-items"></ul>
