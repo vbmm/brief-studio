@@ -757,6 +757,7 @@ function openComposer() {
   if (manualDraft) {
     if (!manualBusy) {
       const replyStep = manualDraft.replyStep || $("manual-reply").value;
+      if (replyStep) focusManualReplyOnResume();
       $(replyStep ? "manual-reply" : "manual-prompt").focus();
     }
   } else if (!manualBusy) {
@@ -982,6 +983,7 @@ function manualControls() {
     "manual-back", "manual-copy", "manual-reply", "manual-import"]) $(id).disabled = manualBusy;
   $("manual-result").setAttribute("aria-busy", String(manualBusy));
   const resumable = Boolean(manualBusy || manualDraft || manualRestartMessage);
+  $("composer-title").textContent = manualDraft ? "Brouillon du brief" : "Nouveau brief";
   $("new-button-symbol").hidden = resumable;
   $("new-button-label").textContent = resumable ? "Reprendre le brief" : "Nouveau brief";
   $("welcome-start").textContent = resumable ? "Reprendre le brief" : "Créer un brief";
@@ -1046,6 +1048,7 @@ async function prepareManual(input) {
     $("manual-expiry").textContent = `Valable jusqu’au ${expiry}. Prépare un nouveau prompt si les observations ont expiré.`;
     $("generator").hidden = true;
     $("manual-result").hidden = false;
+    status("composer-intro", "Le prompt est prêt à copier dans Claude ou Gemini.");
     status("composer-status");
     if ($("composer").open) $("manual-prompt").focus();
   } catch (error) {
@@ -1069,7 +1072,9 @@ async function prepareManual(input) {
 }
 
 function focusManualReplyOnResume() {
-  if (manualDraft) manualDraft.replyStep = true;
+  if (!manualDraft) return;
+  manualDraft.replyStep = true;
+  status("composer-intro", "Colle la réponse JSON complète, puis enregistre le brief.");
 }
 
 async function copyManualPrompt() {
