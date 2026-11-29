@@ -1,91 +1,89 @@
-name: Brief Studio Web
+name: Edge acceptance for the 0.6.3 Windows candidates
 
 on:
   push:
-  pull_request:
+    branches: [codex/brief-studio-0.6.3-windows-qa]
 
 permissions:
   contents: read
+  actions: read
+
+env:
+  CANDIDATE_RUN: '46272664836'
+  CANDIDATE_REV: 49c5100496cb16025f41f83108400cfd4f9a475d
+  CANDIDATE_TAG: v0.6.3
 
 jobs:
-  test:
+  acceptance:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-          - os: windows-2025
-            goarch: amd64
+          - runner: windows-2025
+            arch: x64
             label: x64
-          - os: windows-11-arm
-            goarch: arm64
+          - runner: windows-11-arm
+            arch: arm64
             label: ARM64
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    name: Quick brief and Sources (Windows ${{ matrix.label }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v6
+      - uses: actions/setup-node@v7
         with:
-          go-version-file: go.mod
-          cache: false
-      - run: go test ./...
-      - name: Construire et tester les deux ZIP de mise à jour
-        if: runner.os == 'Windows'
+          node-version: '24'
+          architecture: ${{ matrix.arch }}
+          package-manager-cache: false
+      - name: Verify the official tag run and wait for the candidate
         shell: pwsh
         env:
-          CGO_ENABLED: '0'
-          BRIEF_ARCH: ${{ matrix.goarch }}
-          BRIEF_ARCH_LABEL: ${{ matrix.label }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          if ((go env GOARCH) -ne $env:BRIEF_ARCH) { throw 'Expected a native Windows runner' }
-          $version = (go run ./web --version).Trim()
-          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid Brief Studio version' }
-          $parts = [version]$version
-          $next = '{0}.{1}.{2}' -f $parts.Major, $parts.Minor, ($parts.Build + 1)
-          $build = Join-Path $env:RUNNER_TEMP 'brief-release'
-          $bundle = Join-Path $build 'Brief-Studio-Web'
-          New-Item -ItemType Directory -Path $bundle | Out-Null
-          Copy-Item LICENSE $bundle
-          Copy-Item web/ui/newsreader-OFL.txt $bundle
-          @'
-          Décompresse le ZIP, puis ouvre Brief-Studio-Web.exe.
-          Garde la fenêtre de lancement ouverte. Si le navigateur ne s’ouvre
-          pas, ouvre l’adresse affichée dans la fenêtre.
-          Dans Bien démarrer, suis le guide pour les sources, les connexions
-          et le premier brief NQ/ES.
-          Rejoindre Stoic : https://discord.gg/the-stoictraders-1104484460981928038
-          Après vérification, ouvre le salon public analysis :
-          https://discord.com/channels/1104484460981928038/1288147789565661309
-          Quand Mise à jour prête apparaît, ferme et rouvre le même exécutable.
-          Le bouton Mises à jour permet de modifier le réglage.
-          Guide complet : https://github.com/vbmm/brief-studio
-          '@ | Set-Content -Encoding utf8 (Join-Path $bundle 'LISEZ-MOI.txt')
-          $exe = Join-Path $bundle 'Brief-Studio-Web.exe'
-          function Build-BriefZip([string]$tag) {
-            go build -trimpath -ldflags "-s -w -X main.version=$tag -X main.autoUpdates=on" -o $exe ./web
-            if ($LASTEXITCODE -ne 0) { throw "Compilation failed for $tag" }
-            $zip = Join-Path $build "Brief-Studio-$tag-Web-Windows-$env:BRIEF_ARCH_LABEL.zip"
-            [IO.Compression.ZipFile]::CreateFromDirectory($bundle, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
-            return $zip
+          for ($attempt = 0; $attempt -lt 30; $attempt++) {
+            $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:CANDIDATE_RUN" | ConvertFrom-Json
+            if ($LASTEXITCODE -ne 0 -or $run.event -ne 'push' -or
+                $run.head_sha -ne $env:CANDIDATE_REV -or $run.head_branch -ne $env:CANDIDATE_TAG) {
+              throw 'Candidate run did not build the pinned tag commit.'
+            }
+            if ($run.status -eq 'completed') {
+              if ($run.conclusion -ne 'success') { throw "Candidate build ended with $($run.conclusion)." }
+              Write-Output "Verified $env:CANDIDATE_TAG at $env:CANDIDATE_REV from run $env:CANDIDATE_RUN."
+              exit 0
+            }
+            Start-Sleep -Seconds 8
           }
-          $env:BRIEF_RELEASE_ZIP = Build-BriefZip $version
-          $env:BRIEF_CANDIDATE_ZIP = Build-BriefZip $next
-          $testLog = go test ./web -run '^TestWindowsPackagedUpdate$' -json -count=1
-          $testExit = $LASTEXITCODE
-          $testLog | Write-Output
-          $testPassed = $testLog | ForEach-Object { $_ | ConvertFrom-Json } |
-            Where-Object { $_.Test -eq 'TestWindowsPackagedUpdate' -and $_.Action -eq 'pass' }
-          if ($testExit -ne 0 -or -not $testPassed) { throw 'Packaged Windows update failed or was skipped' }
-          "BRIEF_ARTIFACT_ZIP=$env:BRIEF_RELEASE_ZIP" >> $env:GITHUB_ENV
-      - name: Conserver le ZIP Windows testé
-        if: runner.os == 'Windows' && github.event_name == 'push'
-        uses: actions/upload-artifact@v7
+          throw 'Candidate build did not finish within four minutes.'
+      - uses: actions/download-artifact@v8
         with:
           name: brief-studio-windows-${{ matrix.label }}
-          path: ${{ env.BRIEF_ARTIFACT_ZIP }}
-          if-no-files-found: error
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ env.CANDIDATE_RUN }}
+          digest-mismatch: error
+      - name: Run the exact candidate ZIP in native Windows and Edge
+        shell: pwsh
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+          ASSET_LABEL: ${{ matrix.label }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $archives = @(Get-ChildItem candidate -File)
+          $file = "Brief-Studio-0.6.3-Web-Windows-$env:ASSET_LABEL.zip"
+          if ($archives.Count -ne 1 -or $archives[0].Name -cne $file) { throw 'Unexpected candidate ZIP.' }
+          Get-FileHash -Algorithm SHA256 $archives[0].FullName | Format-List
+          $output = Join-Path $env:RUNNER_TEMP 'brief-063-package'
+          Expand-Archive -LiteralPath $archives[0].FullName -DestinationPath $output
+          $launcher = Join-Path $output 'Brief-Studio-Web/Brief-Studio-Web.exe'
+          node ./qa/windows.mjs $launcher $env:EXPECTED_ARCH evidence
+          if ($LASTEXITCODE -ne 0) { throw 'Native Windows Edge checks failed.' }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: brief-studio-063-edge-${{ matrix.label }}
+          path: evidence/*.png
           retention-days: 7
-          compression-level: 0
+          if-no-files-found: ignore
