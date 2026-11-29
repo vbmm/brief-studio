@@ -81,7 +81,11 @@ Brief Studio Web $version · $label $architecture
    Lorsque le marché est fermé, Générer la synthèse utilise les dernières
    observations vérifiées.
 4. Ouvre Sources pour les analyses de Stoic (salon public analysis) et les
-   titres de Walter (@Deitaone). Pour automatiser la lecture de Discord,
+   titres de Walter (@Deitaone).
+   Rejoindre Stoic : https://discord.gg/the-stoictraders-1104484460981928038
+   Après vérification, ouvre le salon public analysis :
+   https://discord.com/channels/1104484460981928038/1288147789565661309
+   Pour automatiser la lecture de Discord,
    utilise le jeton d’un bot autorisé à lire le salon. Avec ton compte membre,
    tu peux préparer un relevé JSON ou saisir un extrait dans Nouveau brief.
    Pour X, utilise le Bearer Token d’une application X ou importe un fichier.
