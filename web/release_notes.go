@@ -47,6 +47,12 @@ func newReleaseNotice(installed string) *releaseNotice {
 			"L’essentiel présente les observations NQ et ES et les repères du calendrier avant le brief complet.",
 			"Le brouillon Claude ou Gemini sans clé se reprend depuis le même onglet jusqu’à son expiration.",
 		}
+	case "0.6.3":
+		highlights = []string{
+			"Lance un brief avec tes derniers réglages et retrouve-les depuis Modifier.",
+			"Le guide ouvre directement le parcours du premier brief ou une édition d’exemple.",
+			"Dans Sources, sélectionne le salon public analysis de Stoic ou ajoute Walter (@Deitaone) en un clic.",
+		}
 	}
 	return &releaseNotice{state: releaseNotesState{
 		Version: installed, Highlights: highlights, URL: strings.TrimSuffix(releasesPage, "/tag/"),
