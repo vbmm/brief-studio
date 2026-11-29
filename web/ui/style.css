@@ -251,6 +251,8 @@ dialog p { margin: 0 0 .86rem; }
 .source-persist, .schedule-consent, .update-preference { display: flex; align-items: baseline; gap: .45rem; font-size: .85rem; }
 .source-persist input, .schedule-consent input, .update-preference input { accent-color: var(--accent); flex: 0 0 auto; }
 .source-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin-top: .72rem; }
+.source-steps { margin: 0 0 .85rem; padding-inline-start: 1.2rem; font-size: .86rem; }
+.source-steps li + li { margin-top: .38rem; }
 .source-snapshot { background: var(--rail); padding: .63rem; margin-bottom: .63rem; }
 .source-snapshot .source-actions { margin-top: 0; }
 .source-snapshot [data-stale="true"] { color: var(--warning); }

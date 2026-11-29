@@ -144,14 +144,16 @@
               <h3 id="guide-sources-title">Ajouter des sources <span>· facultatif</span></h3>
               <p class="fine-print">Les extraits Discord et X retenus peuvent entrer dans le prompt copié ou être transmis au fournisseur choisi. Vérifie que tu peux les partager. Les jetons servent uniquement à connecter leurs sources.</p>
               <details>
-                <summary>Discord</summary>
-                <p>Crée un bot dans le <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">portail développeur Discord</a>. Demande à un administrateur de l’ajouter au serveur avec <strong>Voir le salon</strong> et <strong>Voir les anciens messages</strong> sur le salon choisi. Active <em>Message Content Intent</em> si ton bot y a accès.</p>
-                <p>Dans <strong>Sources → Discord</strong>, saisis le lien ou l’identifiant du salon et le jeton du bot, puis <strong>Enregistrer → Tester</strong>. Si tu ne gères pas le bot, télécharge le modèle JSON et importe un export que tu as l’autorisation d’utiliser. Chaque message importé nécessite un permalien, une date et un extrait. Tu peux aussi copier un court extrait et son permalien dans le contexte macro d’un brief.</p>
+                <summary>Discord · Stoic et public analysis</summary>
+                <p>Rejoins <strong>Stoic</strong> avec ton compte Discord et vérifie que tu peux ouvrir le salon <strong>public analysis</strong>. Fais un clic droit sur un message du salon, puis choisis <strong>Copier le lien du message</strong>. <a href="https://support.discord.com/hc/en-us/articles/206346498-Where-can-I-find-my-User-Server-Message-ID" target="_blank" rel="noopener noreferrer">Aide Discord</a></p>
+                <p><strong>Lecture automatique avec un bot.</strong> Un administrateur de Stoic doit installer le bot et lui donner <strong>Voir le salon</strong> et <strong>Voir les anciens messages</strong>. Récupère le jeton dans l’onglet <strong>Bot</strong> de l’application Discord. Dans <strong>Sources → Discord → Connecter un bot Discord</strong>, colle le lien dans <strong>Salon Discord</strong> et le jeton dans <strong>Jeton du bot Discord</strong>. Clique sur <strong>Enregistrer</strong>, puis <strong>Tester</strong>. <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">Portail développeur Discord</a></p>
+                <p><strong>Avec ton compte membre, sans bot.</strong> Dans <strong>Sources → Discord</strong>, télécharge le modèle JSON et importe un relevé autorisé avec le lien, la date et un court extrait de chaque message. Pour un seul message, ajoute l’extrait et le lien à <strong>Nouveau brief → Options du brief</strong>. Le fichier importé reste prioritaire jusqu’à son retrait.</p>
               </details>
               <details>
-                <summary>X, Walter et Bird</summary>
-                <p>Dans <strong>Sources → X</strong>, saisis jusqu’à cinq comptes publics et le jeton Bearer de ton application <a href="https://developer.x.com/en/portal/dashboard" target="_blank" rel="noopener noreferrer">X Developer</a> autorisée à utiliser la recherche récente. Enregistre, puis teste. X peut facturer ces lectures.</p>
-                <p>Sur Mac, si Bird est déjà installé avec un profil Chrome connecté à X, utilise <strong>Actualiser Walter avec Bird</strong>. Sur Mac ou Windows, <strong>Importer un fichier X</strong> accepte un instantané local JSON des dernières 36 heures. Le fichier est prioritaire sur l’API jusqu’à son retrait.</p>
+                <summary>X · Walter (@Deitaone)</summary>
+                <p><strong>API X.</strong> Ouvre ton application dans la console développeur X. Dans <strong>Keys and tokens</strong>, copie son <strong>Bearer Token</strong> avec accès à la recherche récente. Dans <strong>Sources → X → Connecter l’API X</strong>, saisis <strong>@Deitaone</strong> (jusqu’à cinq comptes publics), colle le jeton, puis clique sur <strong>Enregistrer</strong> et <strong>Tester</strong>. X peut facturer les lectures. <a href="https://docs.x.com/x-api/posts/search/quickstart/recent-search" target="_blank" rel="noopener noreferrer">Guide X</a></p>
+                <p><strong>Bird sur Mac.</strong> Si Bird est installé et configuré, ouvre une session X dans le profil Chrome qu’il utilise, puis clique sur <strong>Actualiser Walter avec Bird</strong>. Le bouton renouvelle le relevé de Walter à chaque clic.</p>
+                <p><strong>Import sur Mac ou Windows.</strong> <strong>Importer un fichier X</strong> accepte un relevé JSON récent. L’import et Bird alimentent le même relevé local, qui reste prioritaire sur l’API jusqu’à son retrait.</p>
               </details>
               <details>
                 <summary>Niveaux et GEX</summary>
@@ -265,6 +267,7 @@
             <h3 id="discord-title">Discord</h3>
             <span class="source-state" id="discord-state"></span>
           </div>
+          <p class="fine-print">Pour <strong>Stoic → public analysis</strong>, ouvre le salon dans Discord avec ton compte membre. Choisis le bot pour la lecture automatique ou importe un relevé autorisé.</p>
           <div class="source-snapshot">
             <input id="discord-snapshot-file" type="file" accept=".json,application/json" hidden>
             <div class="source-actions">
@@ -272,6 +275,7 @@
               <a class="button button-secondary" href="/api/sources/discord/template" download>Télécharger le modèle</a>
               <button class="source-disconnect" id="discord-snapshot-remove" type="button" hidden>Retirer le fichier Discord</button>
             </div>
+            <p class="fine-print source-action-hint">Remplis le modèle avec le lien, la date et un extrait de chaque message récent.</p>
             <p class="fine-print source-action-hint" id="discord-snapshot-summary" hidden></p>
             <p id="discord-snapshot-status" class="notice" role="status" aria-live="polite" hidden></p>
           </div>
@@ -279,9 +283,15 @@
           <details class="configuration source-setup">
             <summary>Connecter un bot Discord</summary>
             <div class="configuration-body">
+              <ol class="source-steps">
+                <li>Dans <strong>Stoic → public analysis</strong>, fais un clic droit sur un message et sélectionne <strong>Copier le lien du message</strong>. Colle-le dans <strong>Salon Discord</strong>.</li>
+                <li>Demande à un administrateur d’ajouter le bot et de lui donner <strong>Voir le salon</strong> et <strong>Voir les anciens messages</strong> sur ce salon.</li>
+                <li>Dans le portail développeur, ouvre l’application du bot, onglet <strong>Bot</strong>, et copie son jeton. Active <strong>Message Content Intent</strong> si le bot y a accès. <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">Portail Discord</a></li>
+                <li>Colle le jeton du bot, puis clique sur <strong>Enregistrer</strong> et <strong>Tester</strong>.</li>
+              </ol>
               <div class="field">
                 <label for="discord-target">Salon Discord</label>
-                <input id="discord-target" type="text" maxlength="256" placeholder="ID ou lien du salon" autocomplete="off" spellcheck="false" autocapitalize="none" required>
+                <input id="discord-target" type="text" maxlength="256" placeholder="Lien d’un message ou du salon" autocomplete="off" spellcheck="false" autocapitalize="none" required>
               </div>
               <div class="field">
                 <label for="discord-token">Jeton du bot Discord</label>
@@ -306,6 +316,7 @@
             <h3 id="x-title">X</h3>
             <span class="source-state" id="x-state"></span>
           </div>
+          <p class="fine-print">Pour les titres de <strong>Walter (@Deitaone)</strong>, utilise Bird sur Mac, un relevé importé ou l’API X.</p>
           <div class="source-snapshot">
             <input id="x-snapshot-file" type="file" accept=".json,application/json" hidden>
             <div class="source-actions">
@@ -313,7 +324,8 @@
               <button class="button button-secondary" id="x-snapshot-pick" type="button">Importer un fichier X</button>
               <button class="source-disconnect" id="x-snapshot-remove" type="button" hidden>Retirer le fichier X</button>
             </div>
-            <p class="fine-print source-action-hint" id="x-bird-unavailable" hidden>Connecteur Bird local indisponible. Tu peux importer un fichier JSON.</p>
+            <p class="fine-print source-action-hint" id="x-bird-help" hidden>Connecte-toi à X dans le profil Chrome utilisé par Bird, puis actualise Walter ici.</p>
+            <p class="fine-print source-action-hint" id="x-bird-unavailable" hidden>Le bouton Bird est disponible sur Mac avec Bird installé. Tu peux utiliser l’import JSON ou l’API X.</p>
             <p class="fine-print source-action-hint" id="x-snapshot-summary" hidden></p>
             <p id="x-snapshot-status" class="notice" role="status" aria-live="polite" hidden></p>
           </div>
@@ -321,13 +333,18 @@
           <details class="configuration source-setup">
             <summary>Connecter l’API X</summary>
             <div class="configuration-body">
+              <ol class="source-steps">
+                <li>Dans la console développeur X, ouvre ton application et copie son <strong>Bearer Token</strong> dans <strong>Keys and tokens</strong>. L’application doit avoir accès à la recherche récente. <a href="https://docs.x.com/x-api/posts/search/quickstart/recent-search" target="_blank" rel="noopener noreferrer">Guide X</a></li>
+                <li>Saisis <strong>@Deitaone</strong> et colle le <strong>Bearer Token</strong> de l’application.</li>
+                <li>Clique sur <strong>Enregistrer</strong>, puis <strong>Tester</strong>.</li>
+              </ol>
               <p class="fine-print">X peut facturer les lectures via son API pendant le test et la génération.</p>
               <div class="field">
                 <label for="x-target">Comptes X <span>séparés par des virgules</span></label>
                 <input id="x-target" type="text" maxlength="256" placeholder="@deitaone, @autre" autocomplete="off" spellcheck="false" autocapitalize="none" required>
               </div>
               <div class="field">
-                <label for="x-token">Jeton Bearer X</label>
+                <label for="x-token">Bearer Token de l’application X</label>
                 <input id="x-token" type="password" maxlength="4096" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="x-token-hint">
                 <small class="fine-print" id="x-token-hint"></small>
               </div>

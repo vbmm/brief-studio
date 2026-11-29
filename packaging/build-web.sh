@@ -2,7 +2,7 @@
 set -eu
 
 cd "$(dirname "$0")/.."
-version=${BRIEF_VERSION:-0.6.0}
+version=${BRIEF_VERSION:-0.6.1}
 if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
     printf '%s\n' 'BRIEF_VERSION doit avoir le format 1.2.3.' >&2
     exit 1
@@ -80,10 +80,13 @@ Brief Studio Web $version · $label $architecture
    ou Gemini, puis colle la réponse JSON dans Brief Studio.
    Lorsque le marché est fermé, Générer la synthèse utilise les dernières
    observations vérifiées.
-4. Dans Sources, connecte Discord et X avec Enregistrer et Tester ou importe
-   un relevé JSON récent. Sur Mac, Actualiser Walter avec Bird est disponible
-   si Bird est déjà installé et configuré. L’option de conservation utilise
-   le coffre système de ce profil.
+4. Ouvre Sources pour les analyses de Stoic (salon public analysis) et les
+   titres de Walter (@Deitaone). Pour automatiser la lecture de Discord,
+   utilise le jeton d’un bot autorisé à lire le salon. Avec ton compte membre,
+   tu peux préparer un relevé JSON ou saisir un extrait dans Nouveau brief.
+   Pour X, utilise le Bearer Token d’une application X ou importe un fichier.
+   Sur Mac, tu peux aussi utiliser Actualiser Walter avec Bird si Bird est
+   déjà configuré. Les étapes sont détaillées dans Bien démarrer.
 5. Choisis Afficher le GEX public pour lire le relevé différé de FlashAlpha
    dans l’app lorsqu’il est disponible. Pour utiliser tes propres repères, importe
    le fichier dans Sources et choisis Avec GEX importé.

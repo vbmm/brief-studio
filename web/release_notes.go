@@ -30,11 +30,17 @@ type releaseNotice struct {
 func newReleaseNotice(installed string) *releaseNotice {
 	installed = strings.TrimPrefix(installed, "v")
 	highlights := []string{"Retrouve le détail de cette version dans les notes de publication sur GitHub."}
-	if installed == "0.6.0" {
+	switch installed {
+	case "0.6.0":
 		highlights = []string{
 			"Une interface façon gazette avec les thèmes clair et sombre du système.",
 			"Le dernier brief s’ouvre directement. La bibliothèque est filtrable et les observations NQ et ES sont datées.",
 			"Un guide de démarrage, des options de rédaction regroupées et un export HTML hors ligne assorti.",
+		}
+	case "0.6.1":
+		highlights = []string{
+			"Le guide Discord détaille l’accès à Stoic, le salon public analysis et les étapes pour connecter un bot ou importer des messages.",
+			"Le guide X explique comment ajouter les titres de Walter avec l’API X, Bird sur Mac ou un fichier JSON.",
 		}
 	}
 	return &releaseNotice{state: releaseNotesState{

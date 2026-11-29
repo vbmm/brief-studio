@@ -1224,7 +1224,7 @@ function sourceControls(provider) {
   $(`${provider}-remove`).disabled = busy;
   const hint = $(`${provider}-action-hint`);
   hint.textContent = snapshot
-    ? provider === "x" ? "Le fichier remplace l’API X sans appel facturable." : "Le fichier local remplace le connecteur Discord."
+    ? provider === "x" ? "Retire le fichier X pour tester l’API X." : "Retire le fichier Discord pour tester le bot."
     : saved?.configured ? "Enregistre tes modifications avant de tester." : "Enregistre la source avant de la tester.";
   hint.hidden = busy || (!snapshot && saved?.configured && !dirty);
   $(`${provider}-snapshot-pick`).disabled = busy;
@@ -1264,6 +1264,7 @@ function showSourceSnapshot(provider, saved) {
   const { snapshot, birdAvailable } = saved;
   if (provider === "x") {
     $("x-bird-refresh").hidden = !birdAvailable;
+    $("x-bird-help").hidden = !birdAvailable;
     $("x-bird-unavailable").hidden = birdAvailable;
   }
   const summary = $(`${provider}-snapshot-summary`);
@@ -1277,7 +1278,7 @@ function showSourceSnapshot(provider, saved) {
   const count = `${snapshot.count} ${noun}${snapshot.count === 1 ? "" : "s"}`;
   const date = formatDate(snapshot.latest) || formatDate(snapshot.observedAt);
   summary.dataset.stale = String(snapshot.stale);
-  summary.textContent = `${snapshot.stale ? "Fichier périmé" : "Fichier récent"} · ${count}${date ? " · " + date : ""}`;
+  summary.textContent = `${snapshot.stale ? "Fichier périmé" : "Fichier récent"} · ${count}${date ? " · " + date : ""}. Prioritaire jusqu’à son retrait.`;
 }
 
 function readMarketSnapshot(response) {
