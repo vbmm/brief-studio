@@ -1418,8 +1418,11 @@ async function testPublicGex() {
 async function openSources() {
   closeGuide();
   const attempt = ++sourceRead;
-  $("source-grid").hidden = true;
+  const current = () => $("sources").open && attempt === sourceRead;
+  $("source-grid").hidden = false;
+  $("source-market").hidden = true;
   for (const provider of sourceProviders) {
+    $(`source-${provider}`).hidden = true;
     $(`${provider}-token`).value = "";
     $(`${provider}-snapshot-file`).value = "";
     status(`${provider}-status`);
@@ -1431,7 +1434,7 @@ async function openSources() {
   status("sources-status", "Chargement des sources…");
   $("sources").showModal();
   void refreshMarketSnapshot().catch((error) => {
-    if ($("sources").open && attempt === sourceRead) {
+    if (current()) {
       if (error?.status === 422) {
         // A corrupt stored file can still be removed through the same action.
         showMarketSnapshot(null);
@@ -1442,19 +1445,23 @@ async function openSources() {
       }
       status("market-status", errorMessage(error), "error");
     }
+  }).finally(() => {
+    if (current()) $("source-market").hidden = false;
   });
   try {
     const state = await api("/api/sources");
     const values = sourceProviders.map((provider) => readSourceSettings(state, provider));
-    if (!$("sources").open || attempt !== sourceRead) return;
-    sourceProviders.forEach((provider, index) => showSourceSettings(provider, values[index]));
-    $("source-grid").hidden = false;
+    if (!current()) return;
+    sourceProviders.forEach((provider, index) => {
+      showSourceSettings(provider, values[index]);
+      $(`source-${provider}`).hidden = false;
+    });
     status("sources-status");
   } catch (error) {
-    if ($("sources").open && attempt === sourceRead) {
+    if (current()) {
       const message = error?.status === 401
         ? "Session locale expirée. Rouvre Brief Studio depuis le lanceur."
-        : "Impossible de charger les sources. Ferme cette fenêtre et réessaie.";
+        : "Impossible de charger Discord et X. Ferme cette fenêtre et réessaie.";
       status("sources-status", message, "error");
     }
   }
