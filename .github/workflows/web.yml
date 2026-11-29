@@ -10,10 +10,18 @@ permissions:
 jobs:
   test:
     strategy:
+      fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - os: macos-latest
+          - os: windows-2025
+            goarch: amd64
+            label: x64
+          - os: windows-11-arm
+            goarch: arm64
+            label: ARM64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,34 +31,57 @@ jobs:
           go-version-file: go.mod
           cache: false
       - run: go test ./...
-      - name: Vérifier le lancement Windows
+      - name: Construire et tester les deux ZIP de mise à jour
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          CGO_ENABLED: '0'
+          BRIEF_ARCH: ${{ matrix.goarch }}
+          BRIEF_ARCH_LABEL: ${{ matrix.label }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $env:CGO_ENABLED = '0'
-          $exe = Join-Path $env:RUNNER_TEMP 'Brief-Studio-Web.exe'
-          go build -trimpath -o $exe ./web
-          if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
-          $stdout = Join-Path $env:RUNNER_TEMP 'brief-launch.txt'
-          $profile = Join-Path $env:RUNNER_TEMP 'brief-profile'
-          $app = Start-Process $exe -ArgumentList @('--no-browser', '--data-dir', ('"' + $profile + '"')) -RedirectStandardOutput $stdout -PassThru
-          try {
-            $match = $null
-            for ($attempt = 0; $attempt -lt 50; $attempt++) {
-              $match = Select-String -Path $stdout -Pattern '(http://127\.0\.0\.1:[0-9]+)/#key=([A-Za-z0-9_-]+)'
-              if ($match) { break }
-              if ($app.HasExited) { throw 'Local server exited' }
-              Start-Sleep -Milliseconds 100
-            }
-            if (-not $match) { throw 'Local server did not start' }
-            $base = $match.Matches[0].Groups[1].Value
-            $headers = @{ Origin = $base; 'X-BriefStudio-Request' = '1' }
-            $body = @{key = $match.Matches[0].Groups[2].Value} | ConvertTo-Json -Compress
-            Invoke-WebRequest "$base/api/bootstrap" -Method Post -Headers $headers -ContentType 'application/json' -Body $body -SessionVariable browser | Out-Null
-            $sample = Invoke-RestMethod "$base/api/sample" -Headers $headers -WebSession $browser
-            if ($sample.schema -ne 'nq-es-brief/v1') { throw 'Sample endpoint returned an unexpected schema' }
-          } finally {
-            Stop-Process -Id $app.Id -ErrorAction SilentlyContinue
-            Remove-Item $stdout -ErrorAction SilentlyContinue
+          if ((go env GOARCH) -ne $env:BRIEF_ARCH) { throw 'Expected a native Windows runner' }
+          $version = (go run ./web --version).Trim()
+          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid Brief Studio version' }
+          $parts = [version]$version
+          $next = '{0}.{1}.{2}' -f $parts.Major, $parts.Minor, ($parts.Build + 1)
+          $build = Join-Path $env:RUNNER_TEMP 'brief-release'
+          $bundle = Join-Path $build 'Brief-Studio-Web'
+          New-Item -ItemType Directory -Path $bundle | Out-Null
+          Copy-Item LICENSE $bundle
+          @'
+          Décompresse le ZIP, puis ouvre Brief-Studio-Web.exe.
+          Garde la fenêtre de lancement ouverte. Si le navigateur ne s’ouvre
+          pas, ouvre l’adresse affichée dans la fenêtre.
+          Dans Bien démarrer, suis le guide pour les sources, les connexions
+          et le premier brief NQ/ES.
+          Quand Mise à jour prête apparaît, ferme et rouvre le même exécutable.
+          Le bouton Mises à jour permet de modifier le réglage.
+          Guide complet : https://github.com/vbmm/brief-studio
+          '@ | Set-Content -Encoding utf8 (Join-Path $bundle 'LISEZ-MOI.txt')
+          $exe = Join-Path $bundle 'Brief-Studio-Web.exe'
+          function Build-BriefZip([string]$tag) {
+            go build -trimpath -ldflags "-s -w -X main.version=$tag -X main.autoUpdates=on" -o $exe ./web
+            if ($LASTEXITCODE -ne 0) { throw "Compilation failed for $tag" }
+            $zip = Join-Path $build "Brief-Studio-$tag-Web-Windows-$env:BRIEF_ARCH_LABEL.zip"
+            [IO.Compression.ZipFile]::CreateFromDirectory($bundle, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
+            return $zip
           }
+          $env:BRIEF_RELEASE_ZIP = Build-BriefZip $version
+          $env:BRIEF_CANDIDATE_ZIP = Build-BriefZip $next
+          $testLog = go test ./web -run '^TestWindowsPackagedUpdate$' -json -count=1
+          $testExit = $LASTEXITCODE
+          $testLog | Write-Output
+          $testPassed = $testLog | ForEach-Object { $_ | ConvertFrom-Json } |
+            Where-Object { $_.Test -eq 'TestWindowsPackagedUpdate' -and $_.Action -eq 'pass' }
+          if ($testExit -ne 0 -or -not $testPassed) { throw 'Packaged Windows update failed or was skipped' }
+          "BRIEF_ARTIFACT_ZIP=$env:BRIEF_RELEASE_ZIP" >> $env:GITHUB_ENV
+      - name: Conserver le ZIP Windows testé
+        if: runner.os == 'Windows' && github.event_name == 'push'
+        uses: actions/upload-artifact@v7
+        with:
+          name: brief-studio-windows-${{ matrix.label }}
+          path: ${{ env.BRIEF_ARTIFACT_ZIP }}
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
