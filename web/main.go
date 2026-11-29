@@ -134,6 +134,8 @@ func run() error {
 		app.refreshBird = bird.Refresh
 	}
 	if lock != nil {
+		app.generationPreferencesPath = filepath.Join(*dataDir, generationPreferencesFile)
+		app.lastGeneration = readGenerationPreferences(app.generationPreferencesPath)
 		app.schedule, err = schedule.Open(filepath.Join(*dataDir, "schedule.json"), time.Now())
 		if err != nil {
 			log.Print("Le fichier de planification locale n’a pas pu être ouvert.")

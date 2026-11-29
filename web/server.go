@@ -38,14 +38,16 @@ type studioServer struct {
 	fetchMacro                                    func(context.Context, time.Time) []engine.ContextFact
 	onboardingComplete                            bool
 	releaseNotice                                 *releaseNotice
+	generationPreferencesPath                     string
 
-	mu        sync.Mutex
-	pending   *chatgpt.Attempt
-	session   *chatgpt.Session
-	models    map[modelapi.Provider][]modelapi.Model
-	authError string
-	busy      bool
-	manual    *manualDraft
+	mu             sync.Mutex
+	pending        *chatgpt.Attempt
+	session        *chatgpt.Session
+	models         map[modelapi.Provider][]modelapi.Model
+	authError      string
+	busy           bool
+	manual         *manualDraft
+	lastGeneration *generationPreferences
 }
 
 func (s *studioServer) handler() http.Handler {
@@ -213,6 +215,8 @@ func (s *studioServer) finishAuth(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *studioServer) state(w http.ResponseWriter, _ *http.Request) {
+	now := time.Now()
+	marketClosed := engine.MarketClosed(now)
 	s.mu.Lock()
 	session, authError := s.session, s.authError
 	onboarded := s.onboardingComplete
@@ -225,7 +229,16 @@ func (s *studioServer) state(w http.ResponseWriter, _ *http.Request) {
 		modelapi.Claude: {Configured: s.modelConnection(modelapi.Claude).key != ""},
 		modelapi.Gemini: {Configured: s.modelConnection(modelapi.Gemini).key != ""},
 	}
+	lastGeneration := s.lastGeneration
+	manualDraftActive := s.manual != nil && now.Before(s.manual.expires)
+	var quickBlock string
+	if !marketClosed {
+		quickBlock = s.quickModelBlock(lastGeneration)
+	}
 	s.mu.Unlock()
+	if !marketClosed && quickBlock == "" && lastGeneration != nil && lastGeneration.GEXMode == engine.WithGEX && !s.hasFreshImportedGEX(now) {
+		quickBlock = "gex"
+	}
 	account := session.State()
 	response := struct {
 		Connected              bool                                 `json:"connected"`
@@ -242,13 +255,17 @@ func (s *studioServer) state(w http.ResponseWriter, _ *http.Request) {
 		ModelKeyVaultAvailable bool                                 `json:"modelKeyVaultAvailable"`
 		OnboardingComplete     bool                                 `json:"onboardingComplete"`
 		ReleaseNotes           *releaseNotesState                   `json:"releaseNotes,omitempty"`
+		LastGeneration         *generationPreferences               `json:"lastGeneration,omitempty"`
+		QuickGenerationBlock   string                               `json:"quickGenerationBlock,omitempty"`
+		ManualDraftActive      bool                                 `json:"manualDraftActive"`
 	}{
 		Connected: account.Connected, HasAccount: session != nil,
 		Remembered: account.Remembered, Persistence: account.Persistence, CanRetry: account.CanRetryRemember,
-		MarketClosed: engine.MarketClosed(time.Now()), Profile: account.Profile, AuthError: authError,
+		MarketClosed: marketClosed, Profile: account.Profile, AuthError: authError,
 		StorageWarning: s.storageWarning, Version: version,
 		ModelProviders: modelProviders, ModelKeyVaultAvailable: s.modelKeys != nil && s.modelKeys.Available(),
 		OnboardingComplete: onboarded, ReleaseNotes: release,
+		LastGeneration: lastGeneration, QuickGenerationBlock: quickBlock, ManualDraftActive: manualDraftActive,
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -335,6 +352,7 @@ type briefRequest struct {
 	SourceURL   string         `json:"sourceURL"`
 	GEXMode     engine.GEXMode `json:"gexMode"`
 	MarketRecap bool           `json:"marketRecap"`
+	Quick       bool           `json:"quick,omitempty"`
 }
 
 var errArchiveSave = errors.New("Le brief n’a pas pu être enregistré sur cet ordinateur.")
@@ -365,6 +383,22 @@ func (s *studioServer) generate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.releaseOperation()
+	selected := selectedGeneration(string(provider), req.Model, req.GEXMode)
+	if req.Quick {
+		if req.Note != "" || req.SourceURL != "" {
+			writeError(w, http.StatusBadRequest, "Ajoute une note ou un lien depuis le formulaire du brief.")
+			return
+		}
+		if !s.checkQuickGeneration(w, selected, req.MarketRecap, time.Now()) {
+			return
+		}
+		if selected.GEXMode == engine.WithGEX && !s.hasFreshImportedGEX(time.Now()) {
+			writeError(w, http.StatusUnprocessableEntity, engine.ErrGEXUnavailable.Error())
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 145*time.Second)
+	defer cancel()
 	var analyze func(context.Context, string) (string, error)
 	if !req.MarketRecap {
 		s.mu.Lock()
@@ -375,14 +409,22 @@ func (s *studioServer) generate(w http.ResponseWriter, r *http.Request) {
 			writeModelError(w, err)
 			return
 		}
+		if req.Quick {
+			catalogCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+			models, err := s.loadModels(catalogCtx, connection)
+			cancel()
+			if err != nil {
+				writeModelError(w, err)
+				return
+			}
+			allowed = modelAvailable(models, req.Model)
+		}
 		if !allowed {
 			writeError(w, http.StatusBadRequest, "Choisis un modèle disponible pour ton compte.")
 			return
 		}
 		analyze = s.analyzer(connection, req.Model)
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 145*time.Second)
-	defer cancel()
 	id, doc, err := s.buildAndSaveBrief(ctx, req, analyze)
 	if err != nil {
 		switch {
@@ -396,6 +438,9 @@ func (s *studioServer) generate(w http.ResponseWriter, r *http.Request) {
 			writeModelError(w, err)
 		}
 		return
+	}
+	if !doc.MarketClosed {
+		s.rememberGeneration(selected)
 	}
 	writeCreatedBrief(w, id, doc)
 }

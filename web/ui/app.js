@@ -2,7 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 const shell = { account: null, selected: null, archive: [], loadingArchive: 0, loadingBrief: 0, loadingModels: 0, generating: false,
-  marketRecap: false, composerProvider: "", composerModelsReady: false };
+  marketRecap: false, composerProvider: "", composerModelsReady: false, quickGenerating: false };
 const labelDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short" });
 const labelBriefDate = new Intl.DateTimeFormat("fr-FR", {
   day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZoneName: "short",
@@ -19,7 +19,10 @@ const modelProviders = {
 };
 const modelProviderIDs = Object.keys(modelProviders);
 const apiKeyProviders = ["claude", "gemini"];
+const quickGEXLabels = { without: "Sans GEX", with: "GEX importé", public: "GEX public si disponible" };
 let accountRead = 0;
+let quickRead = 0;
+let quickConnectionIssue = "";
 let modelKeyBusy = "";
 const sourceSettings = {};
 const busySources = new Set();
@@ -590,6 +593,8 @@ async function changeModelKey(provider, remove = false) {
   status(statusID, remove ? "Retrait de la clé…" : "Vérification du catalogue…");
   try {
     syncAccount(await api("/api/model-keys/" + provider, "POST", { key }));
+    quickConnectionIssue = "";
+    renderQuickGeneration();
     status(statusID, remove ? "Clé retirée." : "Clé vérifiée et enregistrée.");
   } catch (error) {
     // Key operations may surface provider failures. Avoid echoing their diagnostics.
@@ -606,6 +611,7 @@ async function changeModelKey(provider, remove = false) {
 }
 
 function syncAccount(state) {
+  ++quickRead;
   shell.account = state;
   const identity = state.profile?.name || state.profile?.email || "Compte ChatGPT";
   $("account-identity").textContent = state.connected
@@ -631,6 +637,98 @@ function syncAccount(state) {
   $("signout-button").hidden = state.hasAccount !== true;
   $("version").textContent = typeof state.version === "string" ? "v" + state.version : "";
   modelKeyControls();
+  renderQuickGeneration();
+}
+
+function quickSelection() {
+  if (shell.account?.marketClosed === true) return { provider: "chatgpt", model: "", gexMode: "without", marketRecap: true };
+  if (shell.account?.marketClosed !== false) return null;
+  const settings = shell.account.lastGeneration;
+  if (!settings || !Object.hasOwn(quickGEXLabels, settings.gexMode)) return null;
+  if (settings.provider === "manual") return { provider: "manual", gexMode: settings.gexMode };
+  if (!Object.hasOwn(modelProviders, settings.provider) || typeof settings.model !== "string" || !settings.model.trim()) return null;
+  return { provider: settings.provider, model: settings.model, gexMode: settings.gexMode };
+}
+
+function renderQuickGeneration() {
+  const selection = quickSelection();
+  const panel = $("quick-generation");
+  panel.hidden = !selection || Boolean(manualDraft || manualRestartMessage || (manualBusy && !shell.quickGenerating));
+  if (panel.hidden) return;
+
+  const block = shell.account?.manualDraftActive ? "draft"
+    : selection.marketRecap ? "" : quickConnectionIssue === selection.provider ? "connection" : shell.account?.quickGenerationBlock;
+  const messages = {
+    draft: "Un brouillon est en cours. Reprends-le dans l’onglet où tu l’as préparé.",
+    connection: "Rétablis la connexion dans Connexions IA ou modifie le fournisseur.",
+    model: "Le dernier modèle est indisponible. Modifie le modèle pour continuer.",
+    gex: "Le relevé GEX a expiré ou manque. Importe un relevé dans Sources ou modifie le mode GEX.",
+  };
+  const writer = selection.marketRecap ? "Marché fermé · Sans IA" : selection.provider === "manual"
+    ? "Claude ou Gemini sans clé API" : `${modelProviders[selection.provider].name} · ${selection.model}`;
+  $("quick-settings").textContent = [writer, quickGEXLabels[selection.gexMode], messages[block]].filter(Boolean).join(" · ");
+  const busy = shell.generating || shell.quickGenerating || manualBusy;
+  const button = $("quick-generate");
+  button.textContent = selection.marketRecap ? "Générer la synthèse" : selection.provider === "manual" ? "Préparer le prompt" : "Générer le brief";
+  button.hidden = Boolean(block);
+  button.disabled = busy;
+  $("quick-modify").hidden = block === "draft";
+  $("quick-modify").disabled = busy;
+  $("quick-connect").hidden = block !== "connection";
+  $("quick-connect").disabled = busy;
+}
+
+async function refreshQuickGeneration() {
+  const attempt = ++quickRead;
+  try {
+    const state = await api("/api/state");
+    if (attempt === quickRead && typeof state?.connected === "boolean") syncAccount(state);
+  } catch {
+    // This background refresh can leave the current shortcut available. The
+    // generation route still checks the current profile and trading session.
+  }
+}
+
+function modifyQuickGeneration() {
+  const selection = quickSelection();
+  if (!selection) return;
+  status("quick-status");
+  openComposer(false, false, selection);
+}
+
+async function quickGenerate() {
+  if ($("quick-generate").hidden || $("quick-generate").disabled || $("quick-generation").hidden) return;
+  const selection = quickSelection();
+  if (!selection) return;
+  const manual = selection.provider === "manual";
+  guidedBrief = false;
+  shell.quickGenerating = true;
+  renderQuickGeneration();
+  composerControls();
+  $("quick-generate").setAttribute("aria-busy", "true");
+  status("quick-status", manual ? "Préparation du prompt…" : selection.marketRecap ? "Préparation de la synthèse…" : "Collecte et rédaction du brief…");
+  try {
+    if (manual) {
+      shell.marketRecap = false;
+      fillComposerProviders(eligibleProviders(shell.account), "manual");
+      $("gex-mode").value = selection.gexMode;
+      for (const id of ["composer-model-retry", "needs-account", "composer-signin", "composer-cancel-actions"]) $(id).hidden = true;
+      status("composer-intro", "Préparation du prompt Claude ou Gemini.");
+      await prepareManual({ gexMode: selection.gexMode, quick: true });
+    } else {
+      await requestGeneration({ ...selection, quick: true });
+    }
+    status("quick-status");
+  } catch (error) {
+    if (!manual && !selection.marketRecap && [401, 403].includes(error?.status)) quickConnectionIssue = selection.provider;
+    status("quick-status", errorMessage(error), "error");
+  } finally {
+    await refreshQuickGeneration();
+    shell.quickGenerating = false;
+    $("quick-generate").removeAttribute("aria-busy");
+    renderQuickGeneration();
+    composerControls();
+  }
 }
 
 async function start() {
@@ -762,7 +860,8 @@ function loadGuideKnowledge() {
   });
 }
 
-function openComposer(fromGuide = false, returnFromAccount = false) {
+function openComposer(fromGuide = false, returnFromAccount = false, settings = null) {
+  if (shell.quickGenerating && !manualBusy && !manualDraft) return;
   closeGuide();
   const dialog = $("composer");
   if (dialog.open) return;
@@ -778,14 +877,18 @@ function openComposer(fromGuide = false, returnFromAccount = false) {
       $(replyStep ? "manual-reply" : "manual-prompt").focus();
     }
   } else if (!manualBusy) {
-    void refreshComposer(manualRestartMessage);
+    void refreshComposer(manualRestartMessage, settings);
   }
 }
 
-async function refreshComposer(message = "") {
+async function refreshComposer(message = "", settings = null) {
   const attempt = ++shell.loadingModels;
   const dialog = $("composer");
-  const requested = $("provider-picker").value;
+  const requested = settings?.provider || $("provider-picker").value;
+  if (settings) {
+    $("gex-mode").value = settings.gexMode;
+    $("composer-options").open = true;
+  }
   shell.marketRecap = false;
   shell.composerModelsReady = false;
   $("composer-model-retry").hidden = true;
@@ -823,7 +926,7 @@ async function refreshComposer(message = "") {
     const preferred = requested === "manual" || providers.includes(requested) ? requested : providers[0];
     fillComposerProviders(providers, preferred);
     $("provider-picker").focus();
-    const loading = selectComposerMode();
+    const loading = selectComposerMode(settings && settings.provider === preferred ? settings.model : "");
     const selection = shell.loadingModels;
     await loading;
     if (message && dialog.open && selection === shell.loadingModels && $("composer-status").dataset.kind !== "error") {
@@ -842,11 +945,11 @@ function isManualMode() {
   return !shell.marketRecap && $("provider-picker").value === "manual";
 }
 
-async function selectComposerMode() {
+async function selectComposerMode(preferredModel = "") {
   $("needs-account").hidden = true;
   $("composer-signin").hidden = true;
   if (!isManualMode()) {
-    await loadComposerModels();
+    await loadComposerModels(preferredModel);
     return;
   }
   ++shell.loadingModels;
@@ -860,22 +963,22 @@ async function selectComposerMode() {
 
 function composerControls() {
   const manual = isManualMode();
-  const busy = shell.generating || manualBusy;
+  const busy = shell.generating || shell.quickGenerating || manualBusy;
   $("manual-settings-step").hidden = !manual;
   $("provider-picker").disabled = busy || shell.marketRecap;
   $("model-field").hidden = shell.marketRecap || manual;
   $("model-picker").disabled = busy || shell.marketRecap || manual || !shell.composerModelsReady;
-  $("generate-button").disabled = busy || (!shell.marketRecap && !manual && !shell.composerModelsReady);
+  $("generate-button").disabled = busy || (!shell.marketRecap && !manual && (!shell.composerModelsReady || !$("model-picker").value));
   const prepareLabel = manualRestartMessage ? "Préparer un nouveau prompt" : "Préparer le prompt";
   $("generate-button").textContent = shell.marketRecap ? "Générer la synthèse" : manual ? prepareLabel : "Générer";
 }
 
-async function loadComposerModels() {
+async function loadComposerModels(preferredModel = "") {
   const provider = $("provider-picker").value;
   if (!eligibleProviders(shell.account).includes(provider)) return;
   const attempt = ++shell.loadingModels;
   const picker = $("model-picker");
-  const selected = shell.composerProvider === provider ? picker.value : "";
+  const selected = preferredModel || (shell.composerProvider === provider ? picker.value : "");
   shell.composerProvider = provider;
   shell.composerModelsReady = false;
   $("composer-model-retry").hidden = true;
@@ -889,10 +992,11 @@ async function loadComposerModels() {
   try {
     const choices = await modelChoices(provider);
     if (!current()) return;
-    fillModels(picker, choices, selected);
+    const present = fillModels(picker, choices, selected, Boolean(preferredModel));
     shell.composerModelsReady = true;
     composerControls();
-    status("composer-status");
+    if (preferredModel && !present) status("composer-status", "Le dernier modèle est indisponible. Choisis un autre modèle.", "error");
+    else status("composer-status");
   } catch (error) {
     if (current()) {
       await showComposerError(error, provider, attempt);
@@ -927,7 +1031,7 @@ async function showComposerError(error, provider, attempt = shell.loadingModels)
 
 async function generate(event) {
   event.preventDefault();
-  if (shell.generating || manualBusy) return;
+  if (shell.generating || shell.quickGenerating || manualBusy) return;
   const marketRecap = shell.marketRecap;
   const manual = isManualMode();
   const provider = marketRecap ? "chatgpt" : $("provider-picker").value;
@@ -958,11 +1062,11 @@ async function generate(event) {
   const controls = $("generator").querySelectorAll("button:enabled, select:enabled, input:enabled, textarea:enabled");
   for (const control of controls) control.disabled = true;
   shell.generating = true;
+  renderQuickGeneration();
   $("generator").setAttribute("aria-busy", "true");
   status("composer-status", marketRecap ? "Préparation de la synthèse…" : "Collecte des données et rédaction du brief…");
   try {
-    const result = await api("/api/generate", "POST", { provider, model, note, sourceURL, gexMode, marketRecap });
-    await showSavedBrief(result);
+    await requestGeneration({ provider, model, note, sourceURL, gexMode, marketRecap });
   } catch (error) {
     if (marketRecap && error?.status === 409) await refreshComposer(errorMessage(error));
     else await showComposerError(error, provider);
@@ -975,12 +1079,18 @@ async function generate(event) {
     $("generator").removeAttribute("aria-busy");
     for (const control of controls) control.disabled = false;
     composerControls();
+    renderQuickGeneration();
   }
+}
+
+async function requestGeneration(input) {
+  await showSavedBrief(await api("/api/generate", "POST", input));
 }
 
 async function showSavedBrief(result) {
   ++shell.loadingBrief;
   ownBrief(result?.id, result?.document);
+  quickConnectionIssue = "";
   setLibraryOpen(false);
   $("note").value = "";
   $("source-url").value = "";
@@ -997,6 +1107,7 @@ async function showSavedBrief(result) {
     status("notice", errorMessage(error), "error");
   }
   await completion;
+  if (!shell.quickGenerating) void refreshQuickGeneration();
 }
 
 function manualControls() {
@@ -1009,6 +1120,7 @@ function manualControls() {
   $("new-button-label").textContent = resumable ? "Reprendre le brief" : "Nouveau brief";
   $("welcome-start").textContent = resumable ? "Reprendre le brief" : "Créer un brief";
   composerControls();
+  renderQuickGeneration();
 }
 
 function resetManualDraft(message = "") {
@@ -1059,6 +1171,7 @@ async function prepareManual(input) {
     }
     const expiresAt = Date.parse(draft.expiresAt);
     if (expiresAt <= Date.now()) {
+      if (input.quick) throw new Error(manualExpiryMessage);
       restartManualDraft(manualExpiryMessage);
       return;
     }
@@ -1071,9 +1184,14 @@ async function prepareManual(input) {
     $("manual-result").hidden = false;
     status("composer-intro", "Le prompt est prêt à copier dans Claude ou Gemini.");
     status("composer-status");
+    if (input.quick && !document.querySelector("dialog[open]")) $("composer").showModal();
     if ($("composer").open) $("manual-prompt").focus();
   } catch (error) {
     if (!current()) return;
+    if (input.quick) {
+      if ($("composer").open) restartManualDraft(errorMessage(error));
+      throw error;
+    }
     if (error?.status === 409) {
       restartManualDraft(errorMessage(error));
       return;
@@ -1817,6 +1935,7 @@ async function changeMarketSnapshot(file) {
     }
     const snapshot = readMarketSnapshot(await api(marketPath, "POST", body));
     showMarketSnapshot(snapshot);
+    void refreshQuickGeneration();
     status("market-status", file ? "Fichier de marché importé." : "Fichier de marché retiré.");
   } catch (error) {
     const message = error instanceof SyntaxError ? invalidFile : errorMessage(error);
@@ -2046,6 +2165,9 @@ $("guide-accounts").addEventListener("click", openAccount);
 $("guide-sources").addEventListener("click", () => { void openSources(); });
 $("retry-button").addEventListener("click", () => location.reload());
 $("new-button").addEventListener("click", () => openComposer());
+$("quick-generate").addEventListener("click", () => { void quickGenerate(); });
+$("quick-modify").addEventListener("click", modifyQuickGeneration);
+$("quick-connect").addEventListener("click", openAccount);
 $("composer-dismiss").addEventListener("click", () => $("composer").close());
 $("composer-close").addEventListener("click", () => $("composer").close());
 $("composer").addEventListener("cancel", (event) => {
@@ -2063,6 +2185,7 @@ $("provider-picker").addEventListener("change", () => {
   manualControls();
   void selectComposerMode();
 });
+$("model-picker").addEventListener("change", composerControls);
 $("composer-model-retry").addEventListener("click", () => {
   if ($("generator").hidden) void refreshComposer();
   else void loadComposerModels();
@@ -2084,7 +2207,10 @@ $("manual-back").addEventListener("click", () => {
 });
 $("manual-close").addEventListener("click", () => $("composer").close());
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") expireManualDraftIfNeeded();
+  if (document.visibilityState === "visible") {
+    expireManualDraftIfNeeded();
+    if (shell.account) void refreshQuickGeneration();
+  }
 });
 window.addEventListener("pagehide", () => {
   resetManualDraft();

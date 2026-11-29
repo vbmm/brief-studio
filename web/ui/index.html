@@ -65,6 +65,17 @@
       </div>
       <p class="notice" id="notice" role="status" aria-live="polite">Ouverture de Brief Studio…</p>
       <button class="button button-secondary" id="retry-button" type="button" hidden>Réessayer</button>
+      <section id="quick-generation" class="quick-generation" aria-label="Génération rapide" hidden>
+        <div class="quick-generation-row">
+          <p id="quick-settings" class="quick-settings"></p>
+          <div class="quick-actions">
+            <button class="button button-primary" id="quick-generate" type="button" aria-describedby="quick-settings">Générer le brief</button>
+            <button class="button button-secondary" id="quick-modify" type="button" aria-label="Modifier les réglages du prochain brief">Modifier</button>
+            <button class="button button-secondary" id="quick-connect" type="button" hidden>Connexions IA</button>
+          </div>
+        </div>
+        <p class="notice quick-status" id="quick-status" role="status" aria-live="polite" hidden></p>
+      </section>
       <section class="welcome" id="welcome" aria-labelledby="welcome-title" hidden>
         <div class="welcome-intro">
           <h1 id="welcome-title">Ton premier brief NQ / ES</h1>

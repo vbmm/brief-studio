@@ -131,6 +131,11 @@ main { min-width: 0; padding: 1.75rem 0 5rem clamp(1.4rem, 4.2vw, 4.3rem); }
 .notice[data-kind="empty"] { border-color: var(--warning); background: var(--warning-wash); color: var(--warning); }
 .update-alert { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; border-color: var(--accent); background: var(--accent-wash); }
 .update-alert p { margin: 0; }
+.quick-generation { margin-block: 0 1.2rem; padding-block: .7rem; border-block: 1px solid var(--rule); }
+.quick-generation-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem; }
+.quick-settings { margin: 0; min-width: 0; font-size: .9rem; color: var(--muted); overflow-wrap: anywhere; }
+.quick-actions { display: flex; flex-wrap: wrap; gap: .4rem; }
+.quick-status { margin: .55rem 0 0; }
 
 h1, .editorial-grid article h2, dialog h2 { font-family: var(--serif); font-weight: 500; }
 h1 {

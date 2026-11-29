@@ -13,6 +13,7 @@ type manualDraft struct {
 	reference string
 	expires   time.Time
 	finish    func(string, time.Time) (engine.Document, error)
+	settings  generationPreferences
 }
 
 func (s *studioServer) prepareManual(w http.ResponseWriter, r *http.Request) {
@@ -20,6 +21,7 @@ func (s *studioServer) prepareManual(w http.ResponseWriter, r *http.Request) {
 		Note      string         `json:"note"`
 		SourceURL string         `json:"sourceURL"`
 		GEXMode   engine.GEXMode `json:"gexMode"`
+		Quick     bool           `json:"quick,omitempty"`
 	}
 	if readJSON(w, r, &req) != nil || !req.GEXMode.Valid() {
 		writeError(w, http.StatusBadRequest, "Réglages du prompt invalides.")
@@ -29,6 +31,16 @@ func (s *studioServer) prepareManual(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.releaseOperation()
+	settings := selectedGeneration(manualWriter, "", req.GEXMode)
+	if req.Quick {
+		if req.Note != "" || req.SourceURL != "" {
+			writeError(w, http.StatusBadRequest, "Ajoute une note ou un lien depuis le formulaire du brief.")
+			return
+		}
+		if !s.checkQuickGeneration(w, settings, false, time.Now()) {
+			return
+		}
+	}
 	if engine.MarketClosed(time.Now()) {
 		writeError(w, http.StatusConflict, engine.ErrManualMarketClosed.Error())
 		return
@@ -56,7 +68,7 @@ func (s *studioServer) prepareManual(w http.ResponseWriter, r *http.Request) {
 	}
 	expires := prepared.ExpiresAt()
 	s.mu.Lock()
-	s.manual = &manualDraft{reference: reference, expires: expires, finish: prepared.Finish}
+	s.manual = &manualDraft{reference: reference, expires: expires, finish: prepared.Finish, settings: settings}
 	s.mu.Unlock()
 	time.AfterFunc(time.Until(expires), func() {
 		s.mu.Lock()
@@ -115,5 +127,6 @@ func (s *studioServer) finishManual(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.manual = nil
 	s.mu.Unlock()
+	s.rememberGeneration(draft.settings)
 	writeCreatedBrief(w, id, doc)
 }
