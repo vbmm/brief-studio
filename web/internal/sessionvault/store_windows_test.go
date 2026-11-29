@@ -137,14 +137,33 @@ func TestWindowsModelKeyVaultKeepsSessionCiphertextSeparate(t *testing.T) {
 
 func TestWindowsSourceVaultCiphertextsCannotBeSwapped(t *testing.T) {
 	profile := t.TempDir()
+	session, models, previousLock, err := OpenWithModelKeys(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer previousLock.Close()
+	sessionRecord := []byte("synthetic existing session")
+	modelRecord := []byte("synthetic existing model key")
+	if err := session.Save(sessionRecord); err != nil {
+		t.Fatal(err)
+	}
+	if err := models.Save(modelRecord); err != nil {
+		t.Fatal(err)
+	}
+	if err := previousLock.Close(); err != nil {
+		t.Fatal(err)
+	}
+
 	stores, lock, err := OpenAll(profile)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	if stores.Session.(*windowsStore).path != filepath.Join(profile, windowsSessionFile) ||
-		stores.ModelKeys.(*windowsStore).path != filepath.Join(profile, windowsModelKeysFile) {
-		t.Fatal("source vault startup changed a pre-existing credential file identity")
+	if data, err := stores.Session.Load(); err != nil || !bytes.Equal(data, sessionRecord) {
+		t.Fatalf("source vault startup lost the existing session: %v", err)
+	}
+	if data, err := stores.ModelKeys.Load(); err != nil || !bytes.Equal(data, modelRecord) {
+		t.Fatalf("source vault startup lost the existing model key: %v", err)
 	}
 	discordRecord := []byte("synthetic Discord data")
 	xRecord := []byte("synthetic X data")
