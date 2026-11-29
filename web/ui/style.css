@@ -307,6 +307,7 @@ dialog p { margin: 0 0 .86rem; }
 .account-provider-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
 .source-disconnect { color: var(--error); text-decoration: underline; text-underline-offset: .16em; padding: .31rem .15rem; border: 0; background: none; cursor: pointer; font-size: .82rem; }
 .source-form .notice, dialog .source-action-hint { margin: .6rem 0 0; }
+.source-form .source-shortcut-status { margin-bottom: .7rem; }
 
 @media (max-width: 69rem) {
   .editorial-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }

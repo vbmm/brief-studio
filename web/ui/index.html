@@ -288,7 +288,7 @@
             <span class="source-state" id="discord-state"></span>
           </div>
           <p class="fine-print">Rejoins <strong>Stoic</strong> et passe par <strong>verify</strong>, puis ouvre le salon <strong>public analysis</strong>.</p>
-          <p class="fine-print"><a href="https://discord.gg/the-stoictraders-1104484460981928038" target="_blank" rel="noopener noreferrer">Rejoindre Stoic</a> · <a href="https://discord.com/channels/1104484460981928038/1288147789565661309" target="_blank" rel="noopener noreferrer">Ouvrir public analysis</a></p>
+          <p class="fine-print"><a href="https://discord.gg/the-stoictraders-1104484460981928038" target="_blank" rel="noopener noreferrer">Rejoindre Stoic</a> · <a id="discord-public-analysis-link" href="https://discord.com/channels/1104484460981928038/1288147789565661309" target="_blank" rel="noopener noreferrer">Ouvrir public analysis</a></p>
           <div class="source-snapshot">
             <input id="discord-snapshot-file" type="file" accept=".json,application/json" hidden>
             <div class="source-actions">
@@ -301,19 +301,28 @@
             <p id="discord-snapshot-status" class="notice" role="status" aria-live="polite" hidden></p>
           </div>
           <p class="fine-print">Les extraits retenus peuvent être transmis à l’IA. Leurs liens peuvent figurer dans l’export.</p>
-          <details class="configuration source-setup">
+          <button class="button button-secondary" id="discord-use-public-analysis" type="button" aria-controls="source-discord-setup">Utiliser public analysis</button>
+          <details class="configuration source-setup" id="source-discord-setup">
             <summary>Connecter un bot Discord</summary>
             <div class="configuration-body">
               <ol class="source-steps">
-                <li>Copie l’adresse du lien <strong>Ouvrir public analysis</strong> ci-dessus et colle-la dans <strong>Salon Discord</strong>. Tu peux aussi faire un clic droit sur un message du salon et choisir <strong>Copier le lien du message</strong>.</li>
+                <li>Clique sur <strong>Utiliser public analysis</strong> pour remplir le salon Stoic. Pour un autre salon, colle le lien du salon ou d’un message dans <strong>Salon Discord</strong>.</li>
                 <li>Demande à un administrateur d’ajouter le bot et de lui donner <strong>Voir le salon</strong> et <strong>Voir les anciens messages</strong> sur ce salon.</li>
                 <li>Dans le portail développeur, ouvre l’application du bot, onglet <strong>Bot</strong>, et copie son jeton. Active <strong>Message Content Intent</strong> si le bot y a accès. <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">Portail Discord</a></li>
                 <li>Colle le jeton du bot, puis clique sur <strong>Enregistrer</strong> et <strong>Tester</strong>.</li>
               </ol>
               <div class="field">
                 <label for="discord-target">Salon Discord</label>
-                <input id="discord-target" type="text" maxlength="256" placeholder="Lien d’un message ou du salon" autocomplete="off" spellcheck="false" autocapitalize="none" required>
+                <input id="discord-target" type="text" maxlength="256" placeholder="Lien d’un message ou du salon" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="discord-shortcut-status" required>
               </div>
+              <div id="discord-shortcut-confirm" class="source-snapshot" hidden>
+                <p class="fine-print" id="discord-replace-warning">Remplacer le salon saisi par <strong>public analysis</strong> de Stoic ?</p>
+                <div class="source-actions">
+                  <button class="button button-secondary" id="discord-keep-target" type="button" aria-describedby="discord-replace-warning">Garder mon salon</button>
+                  <button class="button button-secondary" id="discord-replace-target" type="button" aria-describedby="discord-replace-warning">Remplacer le salon</button>
+                </div>
+              </div>
+              <p id="discord-shortcut-status" class="notice source-shortcut-status" role="status" aria-live="polite" hidden></p>
               <div class="field">
                 <label for="discord-token">Jeton du bot Discord</label>
                 <input id="discord-token" type="password" maxlength="4096" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="discord-token-hint">
@@ -351,19 +360,21 @@
             <p id="x-snapshot-status" class="notice" role="status" aria-live="polite" hidden></p>
           </div>
           <p class="fine-print">L’IA peut recevoir les extraits publics retenus. Le brief et son export conservent les liens.</p>
-          <details class="configuration source-setup">
+          <button class="button button-secondary" id="x-add-deitaone" type="button" aria-controls="source-x-setup">Ajouter @Deitaone</button>
+          <details class="configuration source-setup" id="source-x-setup">
             <summary>Connecter l’API X</summary>
             <div class="configuration-body">
               <ol class="source-steps">
                 <li>Dans la console développeur X, ouvre ton application et copie son <strong>Bearer Token</strong> dans <strong>Keys and tokens</strong>. L’application doit avoir accès à la recherche récente. <a href="https://docs.x.com/x-api/posts/search/quickstart/recent-search" target="_blank" rel="noopener noreferrer">Guide X</a></li>
-                <li>Saisis <strong>@Deitaone</strong> et colle le <strong>Bearer Token</strong> de l’application.</li>
+                <li>Clique sur <strong>Ajouter @Deitaone</strong> ou saisis tes comptes, puis colle le <strong>Bearer Token</strong> de l’application.</li>
                 <li>Clique sur <strong>Enregistrer</strong>, puis <strong>Tester</strong>.</li>
               </ol>
               <p class="fine-print">X peut facturer les lectures via son API pendant le test et la génération.</p>
               <div class="field">
                 <label for="x-target">Comptes X <span>séparés par des virgules</span></label>
-                <input id="x-target" type="text" maxlength="256" placeholder="@deitaone, @autre" autocomplete="off" spellcheck="false" autocapitalize="none" required>
+                <input id="x-target" type="text" maxlength="256" placeholder="@deitaone, @autre" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="x-shortcut-status" required>
               </div>
+              <p id="x-shortcut-status" class="notice source-shortcut-status" role="status" aria-live="polite" hidden></p>
               <div class="field">
                 <label for="x-token">Bearer Token de l’application X</label>
                 <input id="x-token" type="password" maxlength="4096" autocomplete="off" spellcheck="false" autocapitalize="none" aria-describedby="x-token-hint">

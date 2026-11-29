@@ -1384,6 +1384,11 @@ function sourceControls(provider) {
   const dirty = sourceChanged(provider);
   const snapshot = saved?.snapshot;
   for (const field of ["target", "token"]) $(`${provider}-${field}`).disabled = busy;
+  if (provider === "discord") {
+    for (const id of ["discord-use-public-analysis", "discord-keep-target", "discord-replace-target"]) $(id).disabled = busy;
+  } else {
+    $("x-add-deitaone").disabled = busy;
+  }
   $(`${provider}-persistent`).disabled = busy || !saved?.vaultAvailable;
   $(`${provider}-save`).disabled = busy;
   $(`${provider}-test`).disabled = busy || Boolean(snapshot) || !saved?.configured || dirty;
@@ -1402,6 +1407,8 @@ function sourceControls(provider) {
 
 function showSourceSettings(provider, saved) {
   sourceSettings[provider] = saved;
+  status(`${provider}-shortcut-status`);
+  if (provider === "discord") $("discord-shortcut-confirm").hidden = true;
   $(`${provider}-target`).value = saved.target;
   $(`${provider}-persistent`).checked = saved.persistent;
   $(`${provider}-token`).value = "";
@@ -1414,6 +1421,70 @@ function showSourceSettings(provider, saved) {
   $(`${provider}-remove`).hidden = !saved.configured && !saved.removable;
   showSourceSnapshot(provider, saved);
   sourceControls(provider);
+}
+
+function fillSourceTarget(provider, value, message) {
+  const target = $(`${provider}-target`);
+  target.value = value;
+  target.dispatchEvent(new Event("input", { bubbles: true }));
+  status(`${provider}-shortcut-status`, message);
+  target.focus();
+}
+
+function useDiscordPublicAnalysis(replace = false) {
+  const saved = sourceSettings.discord;
+  const confirmation = $("discord-shortcut-confirm");
+  if (!saved || busySources.has("discord") || (replace && confirmation.hidden)) return;
+
+  $("source-discord-setup").open = true;
+  const target = $("discord-target");
+  const url = $("discord-public-analysis-link").href;
+  if (target.value.trim() === url) {
+    status("discord-shortcut-status", saved.target === url ? "Ce salon est déjà enregistré."
+      : "Lien du salon prêt. Clique sur Enregistrer pour l’appliquer.");
+    target.focus();
+    return;
+  }
+  if (!replace && target.value.trim()) {
+    status("discord-shortcut-status");
+    confirmation.hidden = false;
+    $("discord-keep-target").focus();
+    return;
+  }
+  fillSourceTarget("discord", url, "Lien du salon prêt. Clique sur Enregistrer pour l’appliquer.");
+}
+
+function addDeitaone() {
+  if (!sourceSettings.x || busySources.has("x")) return;
+  $("source-x-setup").open = true;
+  const target = $("x-target");
+  const accounts = target.value.trim() ? target.value.split(",").map(part => part.trim()) : [];
+  if (accounts.some(account => !/^@?[A-Za-z0-9_]{1,15}$/.test(account))) {
+    status("x-shortcut-status", "Corrige la liste. Sépare les noms de compte par des virgules.", "error");
+    target.focus();
+    return;
+  }
+
+  const handles = new Map();
+  for (const account of accounts) {
+    const key = account.replace(/^@/, "").toLowerCase();
+    if (!handles.has(key)) handles.set(key, account);
+  }
+  const alreadyPresent = handles.has("deitaone");
+  if (handles.size > 5 || (handles.size === 5 && !alreadyPresent)) {
+    const advice = alreadyPresent ? "Ramène la liste à cinq comptes." : "Ramène la liste à quatre comptes pour ajouter @Deitaone.";
+    status("x-shortcut-status", "Cinq comptes maximum. " + advice, "error");
+    target.focus();
+    return;
+  }
+  if (alreadyPresent && handles.size === accounts.length) {
+    status("x-shortcut-status", "@Deitaone figure déjà dans la liste.");
+    target.focus();
+    return;
+  }
+  if (!alreadyPresent) handles.set("deitaone", "@Deitaone");
+  const change = alreadyPresent ? "Doublons retirés." : "@Deitaone ajouté à la liste.";
+  fillSourceTarget("x", Array.from(handles.values()).join(", "), change + " Clique sur Enregistrer pour l’appliquer.");
 }
 
 function sourceIndicator(provider, saved) {
@@ -2093,7 +2164,18 @@ $("sources").addEventListener("cancel", (event) => {
   else forgetSourceTokens();
 });
 window.addEventListener("pagehide", forgetSourceTokens);
+$("discord-use-public-analysis").addEventListener("click", () => useDiscordPublicAnalysis());
+$("discord-replace-target").addEventListener("click", () => useDiscordPublicAnalysis(true));
+$("discord-keep-target").addEventListener("click", () => {
+  $("discord-shortcut-confirm").hidden = true;
+  $("discord-target").focus();
+});
+$("x-add-deitaone").addEventListener("click", addDeitaone);
 for (const provider of sourceProviders) {
+  $(`${provider}-target`).addEventListener("input", () => {
+    if (provider === "discord") $("discord-shortcut-confirm").hidden = true;
+    status(`${provider}-shortcut-status`);
+  });
   $(`source-${provider}`).addEventListener("input", () => {
     sourceControls(provider);
     status(`${provider}-status`);
