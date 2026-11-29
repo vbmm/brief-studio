@@ -227,6 +227,7 @@ dialog p { margin: 0 0 .86rem; }
 .configuration-body > :last-child { margin-bottom: 0; }
 #guide { width: min(41rem, calc(100% - 1.5rem)); }
 .guide-section { border-top: 1px solid var(--line); padding-top: .8rem; margin-top: .8rem; }
+.guide-setup { border-top: 0; padding-top: 0; margin-top: 0; }
 .guide-section h3 { font: 550 1.42rem/1.18 var(--serif); margin: 0 0 .45rem; }
 .guide-section h3 span { font: .78rem var(--sans); color: var(--muted); }
 .guide-section p, .guide-section li { font-size: .9rem; }
@@ -269,6 +270,13 @@ dialog p { margin: 0 0 .86rem; }
 #schedule-fields { border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .schedule-grid { display: grid; grid-template-columns: minmax(6.5rem, 1fr) minmax(0, 2fr); gap: .74rem; }
 #updates-help { margin-top: .4rem; }
+.installed-version { display: flex; align-items: baseline; flex-wrap: wrap; justify-content: space-between; gap: .35rem .75rem; margin-bottom: .8rem; }
+.installed-version p { margin: 0; }
+.installed-version .footer-button { font-size: .86rem; }
+.release-news-version { color: var(--accent); font: 650 .75rem/1.5 var(--mono); letter-spacing: .06em; text-transform: uppercase; }
+.release-news-highlights { padding-inline-start: 1.25rem; margin: 0 0 1rem; overflow-wrap: anywhere; }
+.release-news-highlights li + li { margin-top: .45rem; }
+#release-news .form-actions { justify-content: space-between; }
 #account { width: min(44rem, calc(100% - 1.5rem)); }
 .account-chatgpt { padding: .78rem .92rem; background: var(--rail); }
 .account-chatgpt h3 { margin: 0 0 .3rem; font: 550 1.4rem/1.2 var(--serif); }

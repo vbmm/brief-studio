@@ -43,6 +43,8 @@ let updateState;
 let updateTimer;
 let updateRead = 0;
 let updateChanging = false;
+let releaseNews = null;
+let releaseNewsSaving = false;
 
 class APIError extends Error {
   constructor(status, message) {
@@ -550,8 +552,14 @@ async function start() {
     const state = await api("/api/state");
     if (typeof state?.connected !== "boolean") throw new Error("État de Brief Studio indisponible.");
     syncAccount(state);
+    showReleaseNews(state.releaseNotes);
     const initialSelection = shell.loadingBrief;
     for (const id of ["account-button", "new-button", "sample-button", "guide-button", "updates-button", "sources-button", "schedule-button", "welcome-start", "welcome-sample", "welcome-guide"]) $(id).disabled = false;
+    const auth = new URLSearchParams(location.search).get("auth");
+    if (auth !== "ok" && auth !== "error") {
+      if (state.onboardingComplete === false) openGuide();
+      else if (releaseNews?.unread) openReleaseNews();
+    }
     void refreshUpdate();
     let first = null;
     let archiveError = null;
@@ -570,7 +578,6 @@ async function start() {
       $("welcome").hidden = false;
       status("notice");
     }
-    const auth = new URLSearchParams(location.search).get("auth");
     if (auth === "error") {
       status("notice", state.authError || "Connexion à ChatGPT non confirmée.", "error");
     } else if (auth === "ok" && state.connected) {
@@ -618,7 +625,9 @@ function openGuide() {
     $("guide-title").focus();
     return;
   }
-  $("guide-done").hidden = shell.account?.onboardingComplete !== false;
+  const unfinished = shell.account?.onboardingComplete === false;
+  $("guide-done").hidden = !unfinished;
+  $("guide-close").textContent = unfinished ? "Plus tard" : "Fermer le guide";
   if (!guideCompletionStarted) status("guide-status");
   dialog.showModal();
   $("guide-title").focus();
@@ -1119,6 +1128,61 @@ function openUpdates() {
   $("updates-version").textContent = "Version installée " + (shell.account?.version || "inconnue");
   if (!$("updates").open) $("updates").showModal();
   void refreshUpdate();
+}
+
+function showReleaseNews(next) {
+  const valid = typeof next?.version === "string" && /^v?\d{1,10}\.\d{1,10}\.\d{1,10}$/.test(next.version)
+    && typeof next.unread === "boolean";
+  releaseNews = valid ? next : null;
+  $("updates-release-news").hidden = !releaseNews;
+  $("release-news-alert").hidden = !releaseNews?.unread;
+  if (releaseNews?.unread) {
+    $("release-news-alert-message").textContent = `Nouveautés de la version ${releaseNews.version.replace(/^v/, "")}.`;
+  }
+}
+
+function openReleaseNews() {
+  if (!releaseNews || $("release-news").open) return;
+  $("updates").close();
+  if (document.querySelector("dialog[open]")) return;
+  const { version, highlights, unread, url } = releaseNews;
+  $("release-news-version").textContent = `Version ${version.replace(/^v/, "")}`;
+  const items = Array.isArray(highlights) ? highlights.slice(0, 12)
+    .filter((item) => typeof item === "string" && item.trim()).map((item) => node("li", item.slice(0, 300))) : [];
+  $("release-news-highlights").replaceChildren(...items);
+  $("release-news-highlights").hidden = !items.length;
+
+  const path = "/vbmm/brief-studio/releases";
+  const destination = validHTTPS(url);
+  const trusted = destination?.origin === "https://github.com" && !destination.search && !destination.hash
+    && (destination.pathname === path || destination.pathname === `${path}/tag/v${version.replace(/^v/, "")}`);
+  $("release-news-link").href = trusted ? destination.href : "https://github.com" + path;
+  $("release-news-seen").textContent = unread ? "Compris" : "Fermer";
+  status("release-news-status");
+  $("release-news").showModal();
+  $("release-news-title").focus();
+}
+
+async function acknowledgeReleaseNews() {
+  if (releaseNewsSaving) return;
+  if (!releaseNews?.unread) {
+    $("release-news").close();
+    return;
+  }
+  releaseNewsSaving = true;
+  $("release-news-seen").disabled = true;
+  status("release-news-status", "Enregistrement…");
+  try {
+    await api("/api/release-notes/seen", "POST", { version: releaseNews.version });
+    $("release-news").close();
+    if (document.activeElement === $("release-news-open")) $("brief").focus({ preventScroll: true });
+    showReleaseNews({ ...releaseNews, unread: false });
+  } catch (error) {
+    status("release-news-status", errorMessage(error), "error");
+  } finally {
+    releaseNewsSaving = false;
+    $("release-news-seen").disabled = false;
+  }
 }
 
 function readSourceSettings(state, provider) {
@@ -1789,6 +1853,12 @@ for (const provider of apiKeyProviders) {
 window.addEventListener("pagehide", forgetModelKeys);
 $("updates-button").addEventListener("click", openUpdates);
 $("update-alert-open").addEventListener("click", openUpdates);
+$("updates-release-news").addEventListener("click", openReleaseNews);
+$("release-news-open").addEventListener("click", openReleaseNews);
+$("release-news-seen").addEventListener("click", () => { void acknowledgeReleaseNews(); });
+$("release-news").addEventListener("cancel", (event) => {
+  if (releaseNewsSaving) event.preventDefault();
+});
 $("updates-close").addEventListener("click", () => $("updates").close());
 $("updates-check").addEventListener("click", () => { void changeUpdate({ check: true }); });
 $("updates-automatic").addEventListener("change", (event) => { void changeUpdate({ automatic: event.target.checked }); });

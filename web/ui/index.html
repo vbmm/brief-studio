@@ -59,6 +59,10 @@
         <p id="update-alert-message" role="status"></p>
         <button class="button button-secondary" id="update-alert-open" type="button">Voir la mise à jour</button>
       </div>
+      <div id="release-news-alert" class="update-alert" hidden>
+        <p id="release-news-alert-message" role="status"></p>
+        <button class="button button-secondary" id="release-news-open" type="button">Voir les nouveautés</button>
+      </div>
       <p class="notice" id="notice" role="status" aria-live="polite">Ouverture de Brief Studio…</p>
       <button class="button button-secondary" id="retry-button" type="button" hidden>Réessayer</button>
       <section class="welcome" id="welcome" aria-labelledby="welcome-title" hidden>
@@ -120,42 +124,49 @@
             <li>Retrouve le brief dans la bibliothèque et utilise <strong>Exporter en HTML</strong> pour le partager.</li>
           </ol>
           <p class="fine-print">Si la séance est fermée, le bouton <strong>Générer la synthèse</strong> produit un récapitulatif factuel sans IA.</p>
-          <details>
-            <summary>Rédaction directe et planification</summary>
-            <p>Dans <strong>Connexions IA</strong>, autorise un compte ChatGPT qui permet l’usage de son forfait, ou vérifie et enregistre une clé API <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console</a> ou <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. L’API utilise les quotas et la facturation de ton compte.</p>
-            <p>Avec une connexion active, <strong>Planification</strong> permet de choisir l’heure, le fuseau, les jours, le fournisseur et le modèle. Confirme l’autorisation de génération récurrente. Le lanceur reste ouvert et l’ordinateur éveillé. Le navigateur peut être fermé.</p>
-            <button class="button button-secondary" id="guide-accounts" type="button">Ouvrir Connexions IA</button>
-          </details>
-          <details>
-            <summary>Mises à jour</summary>
-            <p>Dans les ZIP compatibles, Brief Studio télécharge les nouvelles versions pendant que le lanceur est ouvert. Quand <strong>Mise à jour prête</strong> apparaît sous la bibliothèque, ferme le lanceur et ouvre-le de nouveau. Le bouton <strong>Mises à jour</strong> permet de modifier ce réglage ou de vérifier GitHub.</p>
-          </details>
         </section>
-        <section class="guide-section" aria-labelledby="guide-sources-title">
-          <h3 id="guide-sources-title">Ajouter des sources <span>· facultatif</span></h3>
-          <p class="fine-print">Les extraits Discord et X retenus peuvent entrer dans le prompt copié ou être transmis au fournisseur choisi. Vérifie que tu peux les partager. Les jetons servent uniquement à connecter leurs sources.</p>
-          <details>
-            <summary>Discord</summary>
-            <p>Crée un bot dans le <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">portail développeur Discord</a>. Demande à un administrateur de l’ajouter au serveur avec <strong>Voir le salon</strong> et <strong>Voir les anciens messages</strong> sur le salon choisi. Active <em>Message Content Intent</em> si ton bot y a accès.</p>
-            <p>Dans <strong>Sources → Discord</strong>, saisis le lien ou l’identifiant du salon et le jeton du bot, puis <strong>Enregistrer → Tester</strong>. Si tu ne gères pas le bot, télécharge le modèle JSON et importe un export que tu as l’autorisation d’utiliser. Chaque message importé nécessite un permalien, une date et un extrait. Tu peux aussi copier un court extrait et son permalien dans le contexte macro d’un brief.</p>
-          </details>
-          <details>
-            <summary>X, Walter et Bird</summary>
-            <p>Dans <strong>Sources → X</strong>, saisis jusqu’à cinq comptes publics et le jeton Bearer de ton application <a href="https://developer.x.com/en/portal/dashboard" target="_blank" rel="noopener noreferrer">X Developer</a> autorisée à utiliser la recherche récente. Enregistre, puis teste. X peut facturer ces lectures.</p>
-            <p>Sur Mac, si Bird est déjà installé avec un profil Chrome connecté à X, utilise <strong>Actualiser Walter avec Bird</strong>. Sur Mac ou Windows, <strong>Importer un fichier X</strong> accepte un instantané local JSON des dernières 36 heures. Le fichier est prioritaire sur l’API jusqu’à son retrait.</p>
-          </details>
-          <details>
-            <summary>Niveaux et GEX</summary>
-            <p>Tu peux générer <strong>Sans GEX</strong>. Pour afficher le relevé public différé FlashAlpha dans Brief Studio, choisis <strong>Afficher le GEX public</strong>. Pour utiliser tes données, télécharge le modèle dans <strong>Sources → Niveaux et GEX</strong> et importe un relevé récent, en points du future correspondant à NQ=F ou ES=F.</p>
-          </details>
-          <button class="button button-secondary" id="guide-sources" type="button">Ouvrir Sources</button>
-        </section>
-        <section class="guide-section guide-knowledge" aria-labelledby="guide-knowledge-title">
-          <h3 id="guide-knowledge-title">Base de connaissances locale</h3>
-          <p class="fine-print">Les relevés conservés permettent de retrouver quand les observations ont été réunies pour un brief.</p>
-          <p id="guide-knowledge-status" class="fine-print" role="status"></p>
-          <ul id="guide-knowledge-list" hidden></ul>
-        </section>
+        <details class="configuration" id="guide-options">
+          <summary>Sources, connexions et planification</summary>
+          <div class="configuration-body">
+            <div class="guide-section guide-setup">
+              <details>
+                <summary>Rédaction directe et planification</summary>
+                <p>Dans <strong>Connexions IA</strong>, autorise un compte ChatGPT qui permet l’usage de son forfait, ou vérifie et enregistre une clé API <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console</a> ou <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. L’API utilise les quotas et la facturation de ton compte.</p>
+                <p>Avec une connexion active, <strong>Planification</strong> permet de choisir l’heure, le fuseau, les jours, le fournisseur et le modèle. Confirme l’autorisation de génération récurrente. Le lanceur reste ouvert et l’ordinateur éveillé. Le navigateur peut être fermé.</p>
+                <button class="button button-secondary" id="guide-accounts" type="button">Ouvrir Connexions IA</button>
+              </details>
+              <details>
+                <summary>Mises à jour</summary>
+                <p>Dans les ZIP compatibles, Brief Studio télécharge les nouvelles versions pendant que le lanceur est ouvert. Quand <strong>Mise à jour prête</strong> apparaît sous la bibliothèque, ferme le lanceur et ouvre-le de nouveau. Le bouton <strong>Mises à jour</strong> permet de modifier ce réglage ou de vérifier GitHub.</p>
+              </details>
+            </div>
+            <section class="guide-section" aria-labelledby="guide-sources-title">
+              <h3 id="guide-sources-title">Ajouter des sources <span>· facultatif</span></h3>
+              <p class="fine-print">Les extraits Discord et X retenus peuvent entrer dans le prompt copié ou être transmis au fournisseur choisi. Vérifie que tu peux les partager. Les jetons servent uniquement à connecter leurs sources.</p>
+              <details>
+                <summary>Discord</summary>
+                <p>Crée un bot dans le <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">portail développeur Discord</a>. Demande à un administrateur de l’ajouter au serveur avec <strong>Voir le salon</strong> et <strong>Voir les anciens messages</strong> sur le salon choisi. Active <em>Message Content Intent</em> si ton bot y a accès.</p>
+                <p>Dans <strong>Sources → Discord</strong>, saisis le lien ou l’identifiant du salon et le jeton du bot, puis <strong>Enregistrer → Tester</strong>. Si tu ne gères pas le bot, télécharge le modèle JSON et importe un export que tu as l’autorisation d’utiliser. Chaque message importé nécessite un permalien, une date et un extrait. Tu peux aussi copier un court extrait et son permalien dans le contexte macro d’un brief.</p>
+              </details>
+              <details>
+                <summary>X, Walter et Bird</summary>
+                <p>Dans <strong>Sources → X</strong>, saisis jusqu’à cinq comptes publics et le jeton Bearer de ton application <a href="https://developer.x.com/en/portal/dashboard" target="_blank" rel="noopener noreferrer">X Developer</a> autorisée à utiliser la recherche récente. Enregistre, puis teste. X peut facturer ces lectures.</p>
+                <p>Sur Mac, si Bird est déjà installé avec un profil Chrome connecté à X, utilise <strong>Actualiser Walter avec Bird</strong>. Sur Mac ou Windows, <strong>Importer un fichier X</strong> accepte un instantané local JSON des dernières 36 heures. Le fichier est prioritaire sur l’API jusqu’à son retrait.</p>
+              </details>
+              <details>
+                <summary>Niveaux et GEX</summary>
+                <p>Tu peux générer <strong>Sans GEX</strong>. Pour afficher le relevé public différé FlashAlpha dans Brief Studio, choisis <strong>Afficher le GEX public</strong>. Pour utiliser tes données, télécharge le modèle dans <strong>Sources → Niveaux et GEX</strong> et importe un relevé récent, en points du future correspondant à NQ=F ou ES=F.</p>
+              </details>
+              <button class="button button-secondary" id="guide-sources" type="button">Ouvrir Sources</button>
+            </section>
+            <section class="guide-section guide-knowledge" aria-labelledby="guide-knowledge-title">
+              <h3 id="guide-knowledge-title">Base de connaissances locale</h3>
+              <p class="fine-print">Les relevés conservés permettent de retrouver quand les observations ont été réunies pour un brief.</p>
+              <p id="guide-knowledge-status" class="fine-print" role="status"></p>
+              <ul id="guide-knowledge-list" hidden></ul>
+            </section>
+          </div>
+        </details>
       </div>
       <p id="guide-status" class="notice" role="status" aria-live="polite" hidden></p>
       <div class="form-actions">
@@ -484,7 +495,10 @@
   <dialog id="updates" aria-labelledby="updates-title">
     <div class="dialog-content">
       <h2 id="updates-title">Mises à jour</h2>
-      <p id="updates-version"></p>
+      <div class="installed-version">
+        <p id="updates-version"></p>
+        <button class="footer-button" id="updates-release-news" type="button" hidden>Nouveautés</button>
+      </div>
       <label class="update-preference">
         <input id="updates-automatic" type="checkbox" autocomplete="off" aria-describedby="updates-help" disabled>
         <span>Télécharger automatiquement les versions stables</span>
@@ -495,6 +509,18 @@
       <div class="form-actions">
         <button class="button button-secondary" id="updates-close" type="button">Fermer</button>
         <button class="button button-secondary" id="updates-check" type="button">Vérifier</button>
+      </div>
+    </div>
+  </dialog>
+  <dialog id="release-news" aria-labelledby="release-news-title" aria-describedby="release-news-version">
+    <div class="dialog-content">
+      <p class="release-news-version" id="release-news-version"></p>
+      <h2 id="release-news-title" tabindex="-1">Nouveautés</h2>
+      <ul class="release-news-highlights" id="release-news-highlights" hidden></ul>
+      <p id="release-news-status" class="notice" role="status" aria-live="polite" hidden></p>
+      <div class="form-actions">
+        <a class="button button-secondary" id="release-news-link" target="_blank" rel="noopener noreferrer">Voir les versions sur GitHub <span aria-hidden="true">↗</span></a>
+        <button class="button button-primary" id="release-news-seen" type="button">Compris</button>
       </div>
     </div>
   </dialog>

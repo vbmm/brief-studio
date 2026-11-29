@@ -37,6 +37,7 @@ type studioServer struct {
 	refreshBird                                   func(context.Context) (sources.XSnapshot, error)
 	fetchMacro                                    func(context.Context, time.Time) []engine.ContextFact
 	onboardingComplete                            bool
+	releaseNotice                                 *releaseNotice
 
 	mu        sync.Mutex
 	pending   *chatgpt.Attempt
@@ -58,6 +59,7 @@ func (s *studioServer) handler() http.Handler {
 	mux.HandleFunc("GET /auth/callback", s.withSession(false, s.finishAuth))
 	mux.HandleFunc("GET /api/state", s.withSession(true, s.state))
 	mux.HandleFunc("POST /api/onboarding", s.withSession(true, s.finishOnboarding))
+	mux.HandleFunc("POST /api/release-notes/seen", s.withSession(true, s.markReleaseNotesSeen))
 	mux.HandleFunc("GET /api/knowledge", s.withSession(true, s.knowledgeStatus))
 	mux.HandleFunc("GET /api/models", s.withSession(true, s.listModels))
 	mux.HandleFunc("POST /api/model-keys/{provider}", s.withSession(true, s.changeModelKey))
@@ -214,6 +216,11 @@ func (s *studioServer) state(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
 	session, authError := s.session, s.authError
 	onboarded := s.onboardingComplete
+	var release *releaseNotesState
+	if s.releaseNotice != nil {
+		snapshot := s.releaseNotice.state
+		release = &snapshot
+	}
 	modelProviders := map[modelapi.Provider]modelKeyStatus{
 		modelapi.Claude: {Configured: s.modelConnection(modelapi.Claude).key != ""},
 		modelapi.Gemini: {Configured: s.modelConnection(modelapi.Gemini).key != ""},
@@ -234,13 +241,14 @@ func (s *studioServer) state(w http.ResponseWriter, _ *http.Request) {
 		ModelProviders         map[modelapi.Provider]modelKeyStatus `json:"modelProviders"`
 		ModelKeyVaultAvailable bool                                 `json:"modelKeyVaultAvailable"`
 		OnboardingComplete     bool                                 `json:"onboardingComplete"`
+		ReleaseNotes           *releaseNotesState                   `json:"releaseNotes,omitempty"`
 	}{
 		Connected: account.Connected, HasAccount: session != nil,
 		Remembered: account.Remembered, Persistence: account.Persistence, CanRetry: account.CanRetryRemember,
 		MarketClosed: engine.MarketClosed(time.Now()), Profile: account.Profile, AuthError: authError,
 		StorageWarning: s.storageWarning, Version: version,
 		ModelProviders: modelProviders, ModelKeyVaultAvailable: s.modelKeys != nil && s.modelKeys.Available(),
-		OnboardingComplete: onboarded,
+		OnboardingComplete: onboarded, ReleaseNotes: release,
 	}
 	writeJSON(w, http.StatusOK, response)
 }

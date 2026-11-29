@@ -12,7 +12,7 @@ Les ZIP Mac ciblent macOS 12 Monterey et les versions ultérieures. Choisis ARM6
 2. Garde la fenêtre de lancement ouverte. Ton navigateur affiche Brief Studio. Si besoin, ouvre l’adresse indiquée dans la fenêtre de lancement.
 3. En séance, ouvre **Nouveau brief** et choisis un fournisseur déjà configuré ou **Copier-coller · sans clé API**.
 
-Avec une bibliothèque vide, choisis **Créer un brief** ou **Voir un exemple**. Ensuite, Brief Studio ouvre le dernier brief et la recherche de la bibliothèque permet de retrouver les précédents. **Bien démarrer** reste accessible depuis la bibliothèque et conduit vers les réglages.
+Au premier lancement, **Bien démarrer** s’ouvre automatiquement. Choisis **Terminer le guide** pour que l’app mémorise sa fin. Avec **Plus tard**, le guide s’ouvrira au prochain lancement. Tu peux le rouvrir depuis la bibliothèque. Avec une bibliothèque vide, choisis **Créer un brief** ou **Voir un exemple**. Ensuite, Brief Studio ouvre le dernier brief et la recherche de la bibliothèque permet de retrouver les précédents.
 
 Pendant une fermeture identifiée des futures NQ et ES, **Nouveau brief** propose **Générer la synthèse**. La synthèse factuelle date les dernières cotations vérifiées, indique la référence RTH disponible et s’exporte en HTML. Elle est calculée localement à partir des données publiques et des notes saisies. La 0.3.8 reconnaît les fermetures régulières et le créneau Thanksgiving vérifié du 26 novembre 2026. Durant les autres horaires spéciaux et en séance, le contrôle de fraîcheur habituel s’applique.
 
@@ -101,7 +101,7 @@ Pour lancer depuis le code source avec Go 1.23 ou ultérieur, exécute `go run .
 
 À partir de la 0.5.1, les ZIP Mac et Windows vérifient au démarrage puis toutes les six heures d’ouverture si une version stable compatible est publiée dans [Brief Studio sur GitHub](https://github.com/vbmm/brief-studio/releases). L’app prépare le ZIP correspondant à ton système et à ton processeur, après vérification de son empreinte SHA-256 fournie par GitHub. Quand **Mise à jour prête** apparaît, ferme et rouvre le même lanceur. Tes briefs, sources et réglages restent dans ton profil. Sur Mac, la signature ad hoc peut demander de reconnecter tes comptes.
 
-Dans **Mises à jour**, tu peux désactiver les téléchargements automatiques, vérifier manuellement ou ouvrir GitHub. Le lancement depuis le code source et les profils personnalisés sous Windows utilisent la vérification manuelle. Pour récupérer la version du ZIP d’origine lors d’un démarrage de dépannage, lance l’exécutable avec `--skip-updates`.
+Après une mise à jour, **Nouveautés** présente les changements de la version installée. Tu peux consulter ces notes à nouveau dans **Mises à jour**. Ce panneau permet aussi de désactiver les téléchargements automatiques, de vérifier manuellement ou d’ouvrir GitHub. Le lancement depuis le code source et les profils personnalisés sous Windows utilisent la vérification manuelle. Pour récupérer la version du ZIP d’origine lors d’un démarrage de dépannage, lance l’exécutable avec `--skip-updates`.
 
 Si tu utilises la 0.4.0 ou la 0.5.0, télécharge et décompresse une fois le ZIP d’une version avec les mises à jour automatiques. Lance dorénavant ce ZIP décompressé.
 

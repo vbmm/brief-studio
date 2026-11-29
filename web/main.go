@@ -93,6 +93,8 @@ func run() error {
 	if lock != nil {
 		defer lock.Close()
 	}
+	previousHost, _ := readLimited(filepath.Join(*dataDir, "host-id"), 128)
+	existingProfile := hostUUID.MatchString(strings.TrimSpace(string(previousHost)))
 	archive, err := openLibrary(*dataDir)
 	if err != nil {
 		return fmt.Errorf("ouvrir la bibliothèque locale : %w", err)
@@ -107,6 +109,12 @@ func run() error {
 	}
 	defer listener.Close()
 	keys, _ := modelkeys.Open(vaults.ModelKeys)
+	release := newReleaseNotice(version)
+	if lock != nil {
+		if err := release.load(*dataDir, existingProfile); err != nil {
+			log.Print("Le suivi des nouveautés n’a pas pu être ouvert.")
+		}
+	}
 	app := &studioServer{
 		origin: "http://" + listener.Addr().String(), host: listener.Addr().String(),
 		bootKey: randomKey(), browserKey: randomKey(), cookieName: fmt.Sprintf("brief_studio_%d", listener.Addr().(*net.TCPAddr).Port),
@@ -114,7 +122,8 @@ func run() error {
 		sourceSettings: openSourceStoreWithVault(*dataDir, vaults.Discord, vaults.X), fetchSource: sources.New().Fetch,
 		sessionStore: vaults.Session, fetchPublicGEX: sources.FetchPublicGEX,
 		onboardingComplete: readOnboarding(*dataDir), fetchMacro: engine.FetchPublicMacro,
-		modelAPI: modelapi.New(), modelKeys: keys,
+		releaseNotice: release,
+		modelAPI:      modelapi.New(), modelKeys: keys,
 		updater: newUpdater(updateDir, version, target, managedUpdates && lock != nil),
 	}
 	app.session, err = app.client.RestoreSession(archive.hostID, vaults.Session)
