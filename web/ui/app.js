@@ -655,10 +655,10 @@ function renderQuickGeneration() {
   const selection = quickSelection();
   const panel = $("quick-generation");
   panel.hidden = !selection || Boolean(manualDraft || manualRestartMessage || (manualBusy && !shell.quickGenerating));
-  if (panel.hidden) return;
-
   const block = shell.account?.manualDraftActive ? "draft"
-    : selection.marketRecap ? "" : quickConnectionIssue === selection.provider ? "connection" : shell.account?.quickGenerationBlock;
+    : selection?.marketRecap ? "" : quickConnectionIssue === selection?.provider ? "connection" : shell.account?.quickGenerationBlock;
+  $("new-button").classList.toggle("button-secondary", !panel.hidden && !block);
+  if (panel.hidden) return;
   const messages = {
     draft: "Un brouillon est en cours. Reprends-le dans l’onglet où tu l’as préparé.",
     connection: "Rétablis la connexion dans Connexions IA ou modifie le fournisseur.",
@@ -694,7 +694,7 @@ function modifyQuickGeneration() {
   const selection = quickSelection();
   if (!selection) return;
   status("quick-status");
-  openComposer(false, false, selection);
+  openComposer({ settings: selection });
 }
 
 async function quickGenerate() {
@@ -794,7 +794,7 @@ async function start() {
     } else if (auth === "ok" && state.connected) {
       status("notice", "Compte ChatGPT connecté.");
       if (resumeGuidedBrief && state.onboardingComplete === false && !document.querySelector("dialog[open]")) {
-        openComposer(true);
+        openComposer({ fromGuide: true });
       }
     } else if (archiveError) {
       status("notice", errorMessage(archiveError), "error");
@@ -885,7 +885,7 @@ function loadGuideKnowledge() {
   });
 }
 
-function openComposer(fromGuide = false, returnFromAccount = false, settings = null) {
+function openComposer({ fromGuide = false, returnFromAccount = false, settings = null } = {}) {
   if (shell.quickGenerating && !manualBusy && !manualDraft) return;
   closeGuide();
   const dialog = $("composer");
@@ -2178,7 +2178,7 @@ $("guide-done").addEventListener("click", () => { void completeGuide(); });
 $("guide").addEventListener("close", () => {
   if (!$("guide").open) ++guideVisit;
 });
-$("guide-start").addEventListener("click", () => openComposer(true));
+$("guide-start").addEventListener("click", () => openComposer({ fromGuide: true }));
 $("guide-sample").addEventListener("click", () => {
   closeGuide();
   void selectBrief("sample");
@@ -2252,7 +2252,7 @@ $("account").addEventListener("close", () => {
   forgetModelKeys();
   if (returnToComposer && !$("account").open) {
     returnToComposer = false;
-    openComposer(false, true);
+    openComposer({ returnFromAccount: true });
   }
 });
 $("account-remember").addEventListener("click", () => { void rememberAccount(); });
