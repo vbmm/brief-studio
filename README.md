@@ -14,6 +14,8 @@ Les ZIP Mac ciblent macOS 12 Monterey et les versions ultérieures. Choisis ARM6
 
 Au premier lancement, **Bien démarrer** s’ouvre automatiquement. Choisis **Créer mon premier brief** pour démarrer. Le guide est marqué comme terminé une fois le brief enregistré. Tu peux aussi choisir **Terminer le guide** directement, ou **Plus tard** pour le retrouver au prochain lancement. **Voir un exemple** ouvre une édition fictive. Retrouve le guide et ses instructions sur les sources, les connexions et la planification depuis la bibliothèque. Ensuite, Brief Studio ouvre le dernier brief et la recherche de la bibliothèque permet de retrouver les précédents.
 
+Après un premier brief en séance, **Générer le brief** reprend le mode de rédaction, le modèle et le GEX du dernier brief enregistré manuellement. **Modifier** ouvre le formulaire avec ces réglages. La note et le lien restent propres à chaque édition. Avec Claude ou Gemini sans clé, le raccourci **Préparer le prompt** ouvre le parcours de copier-coller.
+
 Pendant une fermeture identifiée des futures NQ et ES, **Nouveau brief** propose **Générer la synthèse**. La synthèse factuelle date les dernières cotations vérifiées, indique la référence RTH disponible et s’exporte en HTML. Elle est calculée localement à partir des données publiques et des notes saisies. La 0.3.8 reconnaît les fermetures régulières et le créneau Thanksgiving vérifié du 26 novembre 2026. Durant les autres horaires spéciaux et en séance, le contrôle de fraîcheur habituel s’applique.
 
 Les paquets web intègrent le serveur, le lecteur et le moteur. Leur lancement ne demande ni Go, ni Python, ni Codex. La connexion et la génération nécessitent Internet. Le serveur écoute sur `127.0.0.1` uniquement. Les briefs restent dans `%LOCALAPPDATA%\Brief Studio Web\briefs` sur Windows et `~/Library/Application Support/Brief Studio Web/briefs` sur Mac. Utilise **Exporter en HTML** pour obtenir un fichier lisible sur un autre ordinateur.
@@ -74,6 +76,8 @@ Les champs retenus de ton fichier sont ajoutés au contexte envoyé au fournisse
 ### Connecter ses sources personnelles
 
 Les cotations NQ/ES, le calendrier économique et les actualités publiques sont inclus. Ouvre **Sources** pour ajouter les analyses de Stoic ou les titres de Walter. Sur chaque connecteur, **Enregistrer** mémorise la configuration et **Tester** indique combien de résultats récents sont accessibles. En séance, Brief Studio consulte les sources configurées à la préparation de chaque brief, y compris pour les briefs planifiés. Brief Studio ne lance pas de collecte en continu.
+
+**Utiliser public analysis** remplit le salon Stoic et **Ajouter @Deitaone** complète la liste des comptes X. Clique sur **Enregistrer** pour appliquer le changement, puis sur **Tester** si tu veux vérifier le connecteur.
 
 #### Discord · Analyses Stoic
 
