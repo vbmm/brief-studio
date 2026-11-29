@@ -44,6 +44,7 @@ let manualRestartMessage = "";
 const manualExpiryMessage = "Ce prompt a expiré. Tes réglages sont conservés. Prépare un nouveau prompt.";
 let guideVisit = 0;
 let guideCompletionStarted = false;
+let guidedBrief = false;
 let returnToComposer = false;
 let updateState;
 let updateTimer;
@@ -684,7 +685,7 @@ async function start() {
   }
 }
 
-async function completeGuide() {
+async function completeGuide(afterBrief = false) {
   if (shell.account?.onboardingComplete !== false || guideCompletionStarted) return;
   const visit = guideVisit;
   guideCompletionStarted = true;
@@ -694,10 +695,16 @@ async function completeGuide() {
     await api("/api/onboarding", "POST", {});
     shell.account.onboardingComplete = true;
     $("guide-done").hidden = true;
+    $("guide-start").textContent = "Nouveau brief";
+    $("guide-close").textContent = "Fermer le guide";
     status("guide-status");
-    if (visit === guideVisit) closeGuide();
+    if (!afterBrief && visit === guideVisit) closeGuide();
   } catch (error) {
-    status("guide-status", errorMessage(error), "error");
+    if (afterBrief && !$("guide").open) {
+      status("notice", "Brief enregistré. Ouvre Bien démarrer et choisis Terminer le guide pour réessayer.", "error");
+    } else {
+      status("guide-status", errorMessage(error), "error");
+    }
   } finally {
     guideCompletionStarted = false;
     $("guide-done").disabled = false;
@@ -717,12 +724,19 @@ function openGuide() {
   }
   const unfinished = shell.account?.onboardingComplete === false;
   $("guide-done").hidden = !unfinished;
+  $("guide-start").textContent = unfinished ? "Créer mon premier brief" : "Nouveau brief";
   $("guide-close").textContent = unfinished ? "Plus tard" : "Fermer le guide";
+  $("guide-details").open = false;
+  $("guide-options").open = false;
   if (!guideCompletionStarted) status("guide-status");
   dialog.showModal();
   $("guide-title").focus();
-  const visit = ++guideVisit;
-  const current = () => dialog.open && guideVisit === visit;
+  ++guideVisit;
+}
+
+function loadGuideKnowledge() {
+  const visit = guideVisit;
+  const current = () => $("guide").open && $("guide-options").open && guideVisit === visit;
   const recent = $("guide-knowledge-list");
   recent.replaceChildren();
   recent.hidden = true;
@@ -748,11 +762,14 @@ function openGuide() {
   });
 }
 
-function openComposer() {
+function openComposer(fromGuide = false, returnFromAccount = false) {
   closeGuide();
   const dialog = $("composer");
   if (dialog.open) return;
   expireManualDraftIfNeeded();
+  const continuingDraft = Boolean(manualBusy || manualDraft || manualRestartMessage || returnFromAccount);
+  guidedBrief = shell.account?.onboardingComplete === false &&
+    (fromGuide || (continuingDraft && guidedBrief));
   dialog.showModal();
   if (manualDraft) {
     if (!manualBusy) {
@@ -971,11 +988,15 @@ async function showSavedBrief(result) {
   if ($("composer").open) $("composer").close();
   if (!document.querySelector("dialog[open]")) focusBrief();
   status("notice", result.document.marketClosed ? "Synthèse enregistrée." : "Brief enregistré.");
+  const finishGuide = guidedBrief;
+  guidedBrief = false;
+  const completion = finishGuide ? completeGuide(true) : null;
   try {
     await refreshArchive();
   } catch (error) {
     status("notice", errorMessage(error), "error");
   }
+  await completion;
 }
 
 function manualControls() {
@@ -1926,7 +1947,7 @@ async function changeSourceSnapshot(provider, { file, useBird = false } = {}) {
 $("sample-button").dataset.id = "sample";
 $("sample-button").addEventListener("click", () => { void selectBrief("sample"); });
 $("welcome-sample").addEventListener("click", () => { void selectBrief("sample"); });
-$("welcome-start").addEventListener("click", openComposer);
+$("welcome-start").addEventListener("click", () => openComposer());
 $("welcome-guide").addEventListener("click", openGuide);
 $("history-search").addEventListener("input", renderArchive);
 $("archive-toggle").addEventListener("click", () => setLibraryOpen($("archive").dataset.libraryOpen !== "true"));
@@ -1942,11 +1963,18 @@ $("guide-done").addEventListener("click", () => { void completeGuide(); });
 $("guide").addEventListener("close", () => {
   if (!$("guide").open) ++guideVisit;
 });
-$("guide-start").addEventListener("click", openComposer);
+$("guide-start").addEventListener("click", () => openComposer(true));
+$("guide-sample").addEventListener("click", () => {
+  closeGuide();
+  void selectBrief("sample");
+});
+$("guide-options").addEventListener("toggle", () => {
+  if ($("guide").open && $("guide-options").open) loadGuideKnowledge();
+});
 $("guide-accounts").addEventListener("click", openAccount);
 $("guide-sources").addEventListener("click", () => { void openSources(); });
 $("retry-button").addEventListener("click", () => location.reload());
-$("new-button").addEventListener("click", openComposer);
+$("new-button").addEventListener("click", () => openComposer());
 $("composer-dismiss").addEventListener("click", () => $("composer").close());
 $("composer-close").addEventListener("click", () => $("composer").close());
 $("composer").addEventListener("cancel", (event) => {
@@ -2000,7 +2028,7 @@ $("account").addEventListener("close", () => {
   forgetModelKeys();
   if (returnToComposer && !$("account").open) {
     returnToComposer = false;
-    openComposer();
+    openComposer(false, true);
   }
 });
 $("account-remember").addEventListener("click", () => { void rememberAccount(); });

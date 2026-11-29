@@ -239,7 +239,12 @@ dialog p { margin: 0 0 .86rem; }
 .configuration > summary span { color: var(--muted); font-size: .77rem; font-weight: 450; margin-inline-start: .35rem; }
 .configuration-body { padding: .75rem .72rem .58rem; border-top: 1px solid var(--line); }
 .configuration-body > :last-child { margin-bottom: 0; }
-#guide { width: min(41rem, calc(100% - 1.5rem)); }
+#guide { width: min(39rem, calc(100% - 1.5rem)); }
+.guide-intro { color: var(--muted); max-width: 46ch; }
+.guide-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 1rem; }
+.guide-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .35rem .8rem; }
+.guide-footer .footer-button { min-height: 2.5rem; font-size: .85rem; }
+#guide-details .guide-section:first-child { margin-top: 0; }
 .guide-section { border-top: 1px solid var(--line); padding-top: .8rem; margin-top: .8rem; }
 .guide-setup { border-top: 0; padding-top: 0; margin-top: 0; }
 .guide-section h3 { font: 550 1.42rem/1.18 var(--serif); margin: 0 0 .45rem; }
@@ -339,6 +344,7 @@ dialog p { margin: 0 0 .86rem; }
   .source-grid, .account-provider-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 25rem) {
+  .guide-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
   .schedule-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .report-meta { gap: .3rem .58rem; }
 }

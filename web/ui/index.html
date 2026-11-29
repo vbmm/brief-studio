@@ -123,68 +123,74 @@
   <dialog id="guide" aria-labelledby="guide-title">
     <div class="dialog-content">
       <h2 id="guide-title" tabindex="-1">Bien démarrer</h2>
-      <div class="guide-body">
-        <p>Les cotations NQ / ES, le calendrier américain et les communiqués de la Fed sont déjà inclus. Tu peux préparer un premier brief sans ajouter de source ni de clé API.</p>
-        <section class="guide-section" aria-labelledby="guide-write-title">
-          <h3 id="guide-write-title">Créer un brief</h3>
-          <ol>
-            <li>Ouvre <strong>Nouveau brief</strong> et choisis un fournisseur connecté ou <strong>Copier-coller · sans clé API</strong>.</li>
-            <li>En copier-coller, relis le prompt, colle-le dans Claude ou Gemini, puis importe la <strong>réponse JSON</strong> dans Brief Studio.</li>
-            <li>Retrouve le brief dans la bibliothèque et utilise <strong>Exporter en HTML</strong> pour le partager.</li>
-          </ol>
-          <p class="fine-print">Si la séance est fermée, le bouton <strong>Générer la synthèse</strong> produit un récapitulatif factuel sans IA.</p>
-        </section>
-        <details class="configuration" id="guide-options">
-          <summary>Sources, connexions et planification</summary>
-          <div class="configuration-body">
-            <div class="guide-section guide-setup">
-              <details>
-                <summary>Rédaction directe et planification</summary>
-                <p>Dans <strong>Connexions IA</strong>, autorise un compte ChatGPT qui permet l’usage de son forfait, ou vérifie et enregistre une clé API <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console</a> ou <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. L’API utilise les quotas et la facturation de ton compte.</p>
-                <p>Avec une connexion active, <strong>Planification</strong> permet de choisir l’heure, le fuseau, les jours, le fournisseur et le modèle. Confirme l’autorisation de génération récurrente. Le lanceur reste ouvert et l’ordinateur éveillé. Le navigateur peut être fermé.</p>
-                <button class="button button-secondary" id="guide-accounts" type="button">Ouvrir Connexions IA</button>
-              </details>
-              <details>
-                <summary>Mises à jour</summary>
-                <p>Dans les ZIP compatibles, Brief Studio télécharge les nouvelles versions pendant que le lanceur est ouvert. Quand <strong>Mise à jour prête</strong> apparaît sous la bibliothèque, ferme le lanceur et ouvre-le de nouveau. Le bouton <strong>Mises à jour</strong> permet de modifier ce réglage ou de vérifier GitHub.</p>
-              </details>
-            </div>
-            <section class="guide-section" aria-labelledby="guide-sources-title">
-              <h3 id="guide-sources-title">Ajouter des sources <span>· facultatif</span></h3>
-              <p class="fine-print">Les extraits Discord et X retenus peuvent entrer dans le prompt copié ou être transmis au fournisseur choisi. Vérifie que tu peux les partager. Les jetons servent uniquement à connecter leurs sources.</p>
-              <details>
-                <summary>Discord · Stoic et public analysis</summary>
-                <p>L’invitation à <strong>The Stoictraders</strong> ouvre le salon <strong>verify</strong>. Rejoins le serveur et termine la vérification, puis ouvre <strong>public analysis</strong>. Le lien du salon est le même pour tous les membres qui y ont accès.</p>
-                <p><a href="https://discord.gg/the-stoictraders-1104484460981928038" target="_blank" rel="noopener noreferrer">Rejoindre Stoic</a> · <a href="https://discord.com/channels/1104484460981928038/1288147789565661309" target="_blank" rel="noopener noreferrer">Ouvrir public analysis</a></p>
-                <p><strong>Lecture automatique avec un bot.</strong> Un administrateur de Stoic doit installer le bot et lui donner <strong>Voir le salon</strong> et <strong>Voir les anciens messages</strong>. Récupère le jeton dans l’onglet <strong>Bot</strong> de l’application Discord. Dans <strong>Sources → Discord → Connecter un bot Discord</strong>, colle le lien <strong>Ouvrir public analysis</strong> dans <strong>Salon Discord</strong> et le jeton dans <strong>Jeton du bot Discord</strong>. Clique sur <strong>Enregistrer</strong>, puis <strong>Tester</strong>. <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">Portail développeur Discord</a></p>
-                <p><strong>Avec ton compte membre, sans bot.</strong> Dans <strong>Sources → Discord</strong>, télécharge le modèle JSON et importe un relevé autorisé avec le lien, la date et un court extrait de chaque message. Pour un seul message, ajoute l’extrait et le lien à <strong>Nouveau brief → Options du brief</strong>. Le fichier importé reste prioritaire jusqu’à son retrait.</p>
-              </details>
-              <details>
-                <summary>X · Walter (@Deitaone)</summary>
-                <p><strong>API X.</strong> Ouvre ton application dans la console développeur X. Dans <strong>Keys and tokens</strong>, copie son <strong>Bearer Token</strong> avec accès à la recherche récente. Dans <strong>Sources → X → Connecter l’API X</strong>, saisis <strong>@Deitaone</strong> (jusqu’à cinq comptes publics), colle le jeton, puis clique sur <strong>Enregistrer</strong> et <strong>Tester</strong>. X peut facturer les lectures. <a href="https://docs.x.com/x-api/posts/search/quickstart/recent-search" target="_blank" rel="noopener noreferrer">Guide X</a></p>
-                <p><strong>Bird sur Mac.</strong> Si Bird est installé et configuré, ouvre une session X dans le profil Chrome qu’il utilise, puis clique sur <strong>Actualiser Walter avec Bird</strong>. Le bouton renouvelle le relevé de Walter à chaque clic.</p>
-                <p><strong>Import sur Mac ou Windows.</strong> <strong>Importer un fichier X</strong> accepte un relevé JSON récent. L’import et Bird alimentent le même relevé local, qui reste prioritaire sur l’API jusqu’à son retrait.</p>
-              </details>
-              <details>
-                <summary>Niveaux et GEX</summary>
-                <p>Tu peux générer <strong>Sans GEX</strong>. Pour afficher le relevé public différé FlashAlpha dans Brief Studio, choisis <strong>Afficher le GEX public</strong>. Pour utiliser tes données, télécharge le modèle dans <strong>Sources → Niveaux et GEX</strong> et importe un relevé récent, en points du future correspondant à NQ=F ou ES=F.</p>
-              </details>
-              <button class="button button-secondary" id="guide-sources" type="button">Ouvrir Sources</button>
-            </section>
-            <section class="guide-section guide-knowledge" aria-labelledby="guide-knowledge-title">
-              <h3 id="guide-knowledge-title">Base de connaissances locale</h3>
-              <p class="fine-print">Les relevés conservés permettent de retrouver quand les observations ont été réunies pour un brief.</p>
-              <p id="guide-knowledge-status" class="fine-print" role="status"></p>
-              <ul id="guide-knowledge-list" hidden></ul>
-            </section>
-          </div>
-        </details>
+      <p class="guide-intro">Les cotations NQ / ES, le calendrier américain et les communiqués de la Fed sont déjà inclus. Tu peux commencer sans clé API.</p>
+      <div class="guide-actions">
+        <button class="button button-primary" id="guide-start" type="button">Créer mon premier brief</button>
+        <button class="button button-secondary" id="guide-sample" type="button">Voir un exemple</button>
       </div>
+      <details class="configuration" id="guide-details">
+        <summary>Voir les instructions</summary>
+        <div class="configuration-body">
+          <section class="guide-section" aria-labelledby="guide-write-title">
+            <h3 id="guide-write-title">Créer un brief</h3>
+            <ol>
+              <li>Ouvre <strong>Nouveau brief</strong> et choisis un fournisseur connecté ou <strong>Copier-coller · sans clé API</strong>.</li>
+              <li>En copier-coller, relis le prompt, colle-le dans Claude ou Gemini, puis importe la <strong>réponse JSON</strong> dans Brief Studio.</li>
+              <li>Retrouve le brief dans la bibliothèque et utilise <strong>Exporter en HTML</strong> pour le partager.</li>
+            </ol>
+            <p class="fine-print">Si la séance est fermée, le bouton <strong>Générer la synthèse</strong> produit un récapitulatif factuel sans IA.</p>
+          </section>
+          <details class="configuration" id="guide-options">
+            <summary>Sources, connexions et planification</summary>
+            <div class="configuration-body">
+              <div class="guide-section guide-setup">
+                <details>
+                  <summary>Rédaction directe et planification</summary>
+                  <p>Dans <strong>Connexions IA</strong>, autorise un compte ChatGPT qui permet l’usage de son forfait, ou vérifie et enregistre une clé API <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console</a> ou <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. L’API utilise les quotas et la facturation de ton compte.</p>
+                  <p>Avec une connexion active, <strong>Planification</strong> permet de choisir l’heure, le fuseau, les jours, le fournisseur et le modèle. Confirme l’autorisation de génération récurrente. Le lanceur reste ouvert et l’ordinateur éveillé. Le navigateur peut être fermé.</p>
+                  <button class="button button-secondary" id="guide-accounts" type="button">Ouvrir Connexions IA</button>
+                </details>
+                <details>
+                  <summary>Mises à jour</summary>
+                  <p>Dans les ZIP compatibles, Brief Studio télécharge les nouvelles versions pendant que le lanceur est ouvert. Quand <strong>Mise à jour prête</strong> apparaît sous la bibliothèque, ferme le lanceur et ouvre-le de nouveau. Le bouton <strong>Mises à jour</strong> permet de modifier ce réglage ou de vérifier GitHub.</p>
+                </details>
+              </div>
+              <section class="guide-section" aria-labelledby="guide-sources-title">
+                <h3 id="guide-sources-title">Ajouter des sources <span>· facultatif</span></h3>
+                <p class="fine-print">Les extraits Discord et X retenus peuvent entrer dans le prompt copié ou être transmis au fournisseur choisi. Vérifie que tu peux les partager. Les jetons servent uniquement à connecter leurs sources.</p>
+                <details>
+                  <summary>Discord · Stoic et public analysis</summary>
+                  <p>L’invitation à <strong>The Stoictraders</strong> ouvre le salon <strong>verify</strong>. Rejoins le serveur et termine la vérification, puis ouvre <strong>public analysis</strong>. Le lien du salon est le même pour tous les membres qui y ont accès.</p>
+                  <p><a href="https://discord.gg/the-stoictraders-1104484460981928038" target="_blank" rel="noopener noreferrer">Rejoindre Stoic</a> · <a href="https://discord.com/channels/1104484460981928038/1288147789565661309" target="_blank" rel="noopener noreferrer">Ouvrir public analysis</a></p>
+                  <p><strong>Lecture automatique avec un bot.</strong> Un administrateur de Stoic doit installer le bot et lui donner <strong>Voir le salon</strong> et <strong>Voir les anciens messages</strong>. Récupère le jeton dans l’onglet <strong>Bot</strong> de l’application Discord. Dans <strong>Sources → Discord → Connecter un bot Discord</strong>, colle le lien <strong>Ouvrir public analysis</strong> dans <strong>Salon Discord</strong> et le jeton dans <strong>Jeton du bot Discord</strong>. Clique sur <strong>Enregistrer</strong>, puis <strong>Tester</strong>. <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">Portail développeur Discord</a></p>
+                  <p><strong>Avec ton compte membre, sans bot.</strong> Dans <strong>Sources → Discord</strong>, télécharge le modèle JSON et importe un relevé autorisé avec le lien, la date et un court extrait de chaque message. Pour un seul message, ajoute l’extrait et le lien à <strong>Nouveau brief → Options du brief</strong>. Le fichier importé reste prioritaire jusqu’à son retrait.</p>
+                </details>
+                <details>
+                  <summary>X · Walter (@Deitaone)</summary>
+                  <p><strong>API X.</strong> Ouvre ton application dans la console développeur X. Dans <strong>Keys and tokens</strong>, copie son <strong>Bearer Token</strong> avec accès à la recherche récente. Dans <strong>Sources → X → Connecter l’API X</strong>, saisis <strong>@Deitaone</strong> (jusqu’à cinq comptes publics), colle le jeton, puis clique sur <strong>Enregistrer</strong> et <strong>Tester</strong>. X peut facturer les lectures. <a href="https://docs.x.com/x-api/posts/search/quickstart/recent-search" target="_blank" rel="noopener noreferrer">Guide X</a></p>
+                  <p><strong>Bird sur Mac.</strong> Si Bird est installé et configuré, ouvre une session X dans le profil Chrome qu’il utilise, puis clique sur <strong>Actualiser Walter avec Bird</strong>. Le bouton renouvelle le relevé de Walter à chaque clic.</p>
+                  <p><strong>Import sur Mac ou Windows.</strong> <strong>Importer un fichier X</strong> accepte un relevé JSON récent. L’import et Bird alimentent le même relevé local, qui reste prioritaire sur l’API jusqu’à son retrait.</p>
+                </details>
+                <details>
+                  <summary>Niveaux et GEX</summary>
+                  <p>Tu peux générer <strong>Sans GEX</strong>. Pour afficher le relevé public différé FlashAlpha dans Brief Studio, choisis <strong>Afficher le GEX public</strong>. Pour utiliser tes données, télécharge le modèle dans <strong>Sources → Niveaux et GEX</strong> et importe un relevé récent, en points du future correspondant à NQ=F ou ES=F.</p>
+                </details>
+                <button class="button button-secondary" id="guide-sources" type="button">Ouvrir Sources</button>
+              </section>
+              <section class="guide-section guide-knowledge" aria-labelledby="guide-knowledge-title">
+                <h3 id="guide-knowledge-title">Base de connaissances locale</h3>
+                <p class="fine-print">Les relevés conservés permettent de retrouver quand les observations ont été réunies pour un brief.</p>
+                <p id="guide-knowledge-status" class="fine-print" role="status"></p>
+                <ul id="guide-knowledge-list" hidden></ul>
+              </section>
+            </div>
+          </details>
+        </div>
+      </details>
       <p id="guide-status" class="notice" role="status" aria-live="polite" hidden></p>
-      <div class="form-actions">
-        <button class="button button-secondary" id="guide-close" type="button">Fermer le guide</button>
-        <button class="button button-secondary" id="guide-start" type="button">Nouveau brief</button>
-        <button class="button button-primary" id="guide-done" type="button">Terminer le guide</button>
+      <div class="guide-footer">
+        <button class="footer-button" id="guide-close" type="button">Plus tard</button>
+        <button class="footer-button" id="guide-done" type="button">Terminer le guide</button>
       </div>
     </div>
   </dialog>
