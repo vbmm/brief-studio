@@ -36,6 +36,10 @@ let manualBusy = false;
 let manualDraft = null;
 let guideVisit = 0;
 let guideCompletionStarted = false;
+let updateState;
+let updateTimer;
+let updateRead = 0;
+let updateChanging = false;
 
 class APIError extends Error {
   constructor(status, message) {
@@ -476,6 +480,7 @@ async function start() {
     if (typeof state?.connected !== "boolean") throw new Error("État de Brief Studio indisponible.");
     syncAccount(state);
     for (const id of ["account-button", "new-button", "sample-button", "guide-button", "updates-button", "sources-button", "schedule-button"]) $(id).disabled = false;
+    void refreshUpdate();
     let first = null;
     let archiveError = null;
     try {
@@ -894,32 +899,95 @@ async function signOut() {
   }
 }
 
-async function checkUpdate() {
-  const button = $("updates-check");
+function updatePending() {
+  return updateState?.status === "checking" || updateState?.status === "downloading";
+}
+
+function updateControls() {
+  $("updates-automatic").disabled = updateChanging || updateState?.supported !== true;
+  $("updates-check").disabled = updateChanging || updatePending();
+}
+
+function showUpdate(next) {
+  const messages = {
+    idle: "",
+    checking: "Recherche d’une nouvelle version…",
+    current: "Ta version est à jour.",
+    available: "Une nouvelle version est disponible sur GitHub.",
+    downloading: "Téléchargement de la nouvelle version…",
+    ready: "Mise à jour prête. Ferme le lanceur et ouvre-le de nouveau pour l’appliquer.",
+    error: "Impossible de vérifier ou de préparer la mise à jour. Réessaie ou consulte GitHub.",
+  };
+  if (typeof next?.automatic !== "boolean" || typeof next.supported !== "boolean"
+      || typeof next.status !== "string" || !Object.hasOwn(messages, next.status)) {
+    throw new Error("L’état de la mise à jour est indisponible.");
+  }
+  updateState = next;
+  const ready = next.status === "ready";
+  const footer = $("updates-button");
+  footer.dataset.ready = String(ready);
+  footer.textContent = ready ? "Mise à jour prête" : "Mises à jour";
+  $("updates-automatic").checked = next.supported && next.automatic;
+  $("updates-help").textContent = next.supported
+    ? "Garde le lanceur ouvert pendant le téléchargement. La nouvelle version démarre à la prochaine ouverture."
+    : "Cette installation peut vérifier GitHub. Télécharge et ouvre le ZIP correspondant à ton ordinateur pour changer de version.";
+
   const link = $("update-link");
-  button.disabled = true;
-  link.hidden = true;
-  link.removeAttribute("href");
-  status("updates-status", "Recherche d’une nouvelle version…");
+  const versionTag = typeof next.tag === "string" && /^v?\d+\.\d+\.\d+$/.test(next.tag) ? next.tag : "";
+  const destination = validHTTPS(next.url);
+  const matchesTag = versionTag && destination?.origin === "https://github.com"
+    && destination.pathname === "/vbmm/brief-studio/releases/tag/" + versionTag && !destination.search && !destination.hash;
+  const fallback = next.status === "error" ? "https://github.com/vbmm/brief-studio/releases/latest" : "";
+  const href = matchesTag ? destination.href : fallback;
+  link.hidden = !href;
+  if (href) link.href = href;
+  else link.removeAttribute("href");
+
+  let message = messages[next.status];
+  if (next.status === "available" && versionTag) message = `Version ${versionTag} disponible sur GitHub.`;
+  if (next.status === "error" && typeof next.message === "string") message = next.message.trim().slice(0, 600) || message;
+  const kind = next.status === "error" ? "error" : "info";
+  if ($("updates-status").textContent !== message || $("updates-status").dataset.kind !== kind) {
+    status("updates-status", message, kind);
+  }
+  updateControls();
+}
+
+function queueUpdateRefresh() {
+  clearTimeout(updateTimer);
+  updateTimer = setTimeout(() => { void refreshUpdate(); }, $("updates").open && updatePending() ? 1500 : 20000);
+}
+
+async function refreshUpdate() {
+  if (updateChanging) return;
+  clearTimeout(updateTimer);
+  const reading = ++updateRead;
   try {
-    const result = await api("/api/update");
-    if (result?.available === false) {
-      status("updates-status", "Ta version est à jour.");
-    } else {
-      const destination = validHTTPS(result?.url);
-      if (result?.available !== true || typeof result.tag !== "string" || !/^v?\d+\.\d+\.\d+$/.test(result.tag)
-          || destination?.origin !== "https://github.com"
-          || destination.pathname !== "/vbmm/brief-studio/releases/tag/" + result.tag) {
-        throw new Error("La version proposée n’a pas pu être vérifiée.");
-      }
-      status("updates-status", "Version " + result.tag + " disponible.");
-      link.href = destination.href;
-      link.hidden = false;
-    }
+    const next = await api("/api/update");
+    if (reading === updateRead) showUpdate(next);
   } catch (error) {
+    if (reading === updateRead && $("updates").open) status("updates-status", errorMessage(error), "error");
+  } finally {
+    if (reading === updateRead) queueUpdateRefresh();
+  }
+}
+
+async function changeUpdate(preference) {
+  if (updateChanging) return;
+  updateChanging = true;
+  ++updateRead;
+  clearTimeout(updateTimer);
+  updateControls();
+  status("updates-status", preference.check ? "Recherche d’une nouvelle version…" : "Enregistrement du réglage…");
+  try {
+    showUpdate(await api("/api/update", "POST", preference));
+  } catch (error) {
+    $("updates-automatic").checked = updateState?.supported === true && updateState.automatic;
     status("updates-status", errorMessage(error), "error");
   } finally {
-    button.disabled = false;
+    updateChanging = false;
+    updateControls();
+    queueUpdateRefresh();
   }
 }
 
@@ -1563,9 +1631,11 @@ $("updates-button").addEventListener("click", () => {
   closeGuide();
   $("updates-version").textContent = "Version installée " + (shell.account?.version || "inconnue");
   $("updates").showModal();
+  void refreshUpdate();
 });
 $("updates-close").addEventListener("click", () => $("updates").close());
-$("updates-check").addEventListener("click", () => { void checkUpdate(); });
+$("updates-check").addEventListener("click", () => { void changeUpdate({ check: true }); });
+$("updates-automatic").addEventListener("change", (event) => { void changeUpdate({ automatic: event.target.checked }); });
 $("sources-button").addEventListener("click", () => { void openSources(); });
 $("schedule-button").addEventListener("click", () => { void openSchedule(); });
 $("schedule-close").addEventListener("click", () => $("schedule").close());

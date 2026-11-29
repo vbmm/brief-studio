@@ -95,7 +95,15 @@ Avec ton compte Discord ouvert dans le navigateur, tu peux aussi sélectionner u
 
 **Garder le jeton sur cet ordinateur** conserve la connexion dans le coffre système du profil pour le prochain lancement. Sans cette option, le jeton reste actif jusqu’à l’arrêt du lanceur. Les anciens jetons enregistrés en clair sont migrés quand le coffre peut les stocker et les relire. Vérifie le statut indiqué par **Sources**. Les jetons servent uniquement à authentifier les requêtes vers leur connecteur.
 
-Pour lancer depuis le code source avec Go 1.23 ou ultérieur, exécute `go run ./web`. L’option `--no-browser` affiche uniquement l’adresse et `--data-dir` permet de choisir le dossier de stockage. `go test ./...` vérifie le moteur et le serveur. Sur Mac, `packaging/build-web.sh` utilise Go 1.23.x à 1.26.x pour construire les ZIP macOS et Windows x64 et ARM64 et leurs sommes SHA-256 dans `dist/web-<version>/`. Le script vérifie la cible macOS 12 dans les deux binaires Mac. Les ZIP macOS utilisent une signature ad hoc. Si macOS bloque l’exécutable téléchargé, tu peux utiliser le lancement depuis le code source. **Mises à jour → Vérifier** propose un lien vers GitHub quand une version Web stable plus récente est disponible. Le téléchargement et l’installation se font manuellement.
+Pour lancer depuis le code source avec Go 1.23 ou ultérieur, exécute `go run ./web`. L’option `--no-browser` affiche uniquement l’adresse et `--data-dir` permet de choisir le dossier de stockage. `go test ./...` vérifie le moteur et le serveur. Sur Mac, `packaging/build-web.sh` utilise Go 1.23.x à 1.26.x pour construire les ZIP macOS et Windows x64 et ARM64 et leurs sommes SHA-256 dans `dist/web-<version>/`. Le script vérifie la cible macOS 12 dans les deux binaires Mac. Les ZIP macOS utilisent une signature ad hoc. Si macOS bloque l’exécutable téléchargé, tu peux utiliser le lancement depuis le code source.
+
+### Mettre Brief Studio à jour
+
+À partir de la 0.5.1, les ZIP Mac et Windows vérifient au démarrage puis toutes les six heures d’ouverture si une version stable compatible est publiée dans [Brief Studio sur GitHub](https://github.com/vbmm/brief-studio/releases). L’app prépare le ZIP correspondant à ton système et à ton processeur, après vérification de son empreinte SHA-256 fournie par GitHub. Quand **Mise à jour prête** apparaît, ferme et rouvre le même lanceur. Tes briefs, sources et réglages restent dans ton profil. Sur Mac, la signature ad hoc peut demander de reconnecter tes comptes.
+
+Dans **Mises à jour**, tu peux désactiver les téléchargements automatiques, vérifier manuellement ou ouvrir GitHub. Le lancement depuis le code source et les profils personnalisés sous Windows utilisent la vérification manuelle. Pour récupérer la version du ZIP d’origine lors d’un démarrage de dépannage, lance l’exécutable avec `--skip-updates`.
+
+Si tu utilises la 0.4.0 ou la 0.5.0, télécharge et décompresse une fois le ZIP d’une version avec les mises à jour automatiques. Lance dorénavant ce ZIP décompressé.
 
 ## Lancer l’app native historique sur Mac
 

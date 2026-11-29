@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"briefstudio/web/internal/chatgpt"
@@ -28,7 +29,10 @@ import (
 	"briefstudio/web/internal/sources"
 )
 
-var version = "0.5.0"
+var (
+	version     = "0.5.1"
+	autoUpdates = "" // Enabled by the release packager.
+)
 
 //go:embed ui/*
 var webAssets embed.FS
@@ -36,6 +40,9 @@ var webAssets embed.FS
 func main() {
 	if err := run(); err != nil {
 		log.Print(err)
+		if errors.Is(err, sessionvault.ErrInUse) {
+			os.Exit(updateProfileInUseExit)
+		}
 		os.Exit(1)
 	}
 }
@@ -43,20 +50,45 @@ func main() {
 func run() error {
 	dataDir := flag.String("data-dir", "", "dossier des briefs locaux")
 	noBrowser := flag.Bool("no-browser", false, "afficher le lien sans ouvrir de navigateur")
+	showVersion := flag.Bool("version", false, "afficher la version installée")
+	skipUpdates := flag.Bool("skip-updates", false, "lancer la version du ZIP sans mise à jour pour ce démarrage")
+	updatePayload := flag.Bool("update-payload", false, "démarrage du binaire de mise à jour")
 	flag.Parse()
+	if *showVersion {
+		fmt.Println(version)
+		return nil
+	}
+	defaultProfile := standardProfileDir()
 	if *dataDir == "" {
-		base, err := os.UserConfigDir()
-		if err != nil {
+		if defaultProfile == "" {
 			return errors.New("impossible de trouver le dossier utilisateur")
 		}
-		if runtime.GOOS == "windows" && os.Getenv("LOCALAPPDATA") != "" {
-			base = os.Getenv("LOCALAPPDATA")
-		}
-		*dataDir = filepath.Join(base, "Brief Studio Web")
+		*dataDir = defaultProfile
 	}
+	target := nativeUpdateTarget()
+	updateDir := filepath.Join(*dataDir, "updates-"+target.os+"-"+target.arch)
 	vaults, lock, vaultErr := sessionvault.OpenAll(*dataDir)
 	if errors.Is(vaultErr, sessionvault.ErrInUse) {
 		return vaultErr
+	}
+	managedUpdates := autoUpdates == "on" && !*skipUpdates && target.binary != ""
+	// Windows updates run only from the normal per-user profile, where the OS
+	// sets the directory ACL. An arbitrary profile may be a shared directory.
+	if managedUpdates && runtime.GOOS == "windows" {
+		resolved, err := filepath.EvalSymlinks(*dataDir)
+		managedUpdates = err == nil && strings.EqualFold(filepath.Clean(*dataDir), defaultProfile) && strings.EqualFold(resolved, defaultProfile)
+	}
+	if managedUpdates && lock != nil && !*updatePayload &&
+		(newerVersion(readUpdatePayload(updateDir, "active").Tag, version) ||
+			!readUpdatePreferences(updateDir).Disabled && newerVersion(readUpdatePayload(updateDir, "pending").Tag, version)) {
+		_ = lock.Close()
+		if handled, err := launchUpdatedBinary(updateDir, target, version, !readUpdatePreferences(updateDir).Disabled, os.Args[1:]); handled {
+			return err
+		}
+		vaults, lock, vaultErr = sessionvault.OpenAll(*dataDir)
+		if errors.Is(vaultErr, sessionvault.ErrInUse) {
+			return vaultErr
+		}
 	}
 	if lock != nil {
 		defer lock.Close()
@@ -83,6 +115,7 @@ func run() error {
 		sessionStore: vaults.Session, fetchPublicGEX: sources.FetchPublicGEX,
 		onboardingComplete: readOnboarding(*dataDir), fetchMacro: engine.FetchPublicMacro,
 		modelAPI: modelapi.New(), modelKeys: keys,
+		updater: newUpdater(updateDir, version, target, managedUpdates && lock != nil),
 	}
 	app.session, err = app.client.RestoreSession(archive.hostID, vaults.Session)
 	if vaultErr != nil || err != nil {
@@ -104,6 +137,15 @@ func run() error {
 	}
 	shutdown, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	updatesDone := make(chan struct{})
+	go func() {
+		defer close(updatesDone)
+		app.updater.run(shutdown)
+	}()
+	defer func() {
+		stop()
+		<-updatesDone
+	}()
 	if app.schedule != nil {
 		scheduleDone := make(chan struct{})
 		go func() {
@@ -123,6 +165,9 @@ func run() error {
 			_ = server.Close()
 		}
 	}()
+	if managedUpdates && lock != nil && *updatePayload {
+		promoteUpdatePayload(updateDir, target, version)
+	}
 	entry := app.origin + "/#key=" + app.bootKey
 	fmt.Printf("Brief Studio Web %s\nOuvre ce lien dans ton navigateur :\n%s\nFerme cette fenêtre ou appuie sur Ctrl+C pour arrêter l’app.\n", version, entry)
 	if !*noBrowser {
@@ -136,6 +181,21 @@ func run() error {
 		return err
 	}
 	return nil
+}
+
+func standardProfileDir() string {
+	if runtime.GOOS == "windows" && os.Getenv("LOCALAPPDATA") != "" {
+		base := os.Getenv("LOCALAPPDATA")
+		if !filepath.IsAbs(base) {
+			return ""
+		}
+		return filepath.Join(base, "Brief Studio Web")
+	}
+	base, err := os.UserConfigDir()
+	if err != nil || !filepath.IsAbs(base) {
+		return ""
+	}
+	return filepath.Join(base, "Brief Studio Web")
 }
 
 func openBrowser(localURL string) error {

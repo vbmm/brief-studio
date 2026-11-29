@@ -80,6 +80,10 @@
             <p>Avec une connexion active, <strong>Planification</strong> permet de choisir l’heure, le fuseau, les jours, le fournisseur et le modèle. Confirme l’autorisation de génération récurrente. Le lanceur reste ouvert et l’ordinateur éveillé. Le navigateur peut être fermé.</p>
             <button class="button button-secondary" id="guide-accounts" type="button">Ouvrir Connexions IA</button>
           </details>
+          <details>
+            <summary>Mises à jour</summary>
+            <p>Dans les ZIP compatibles, Brief Studio télécharge les nouvelles versions pendant que le lanceur est ouvert. Quand <strong>Mise à jour prête</strong> apparaît sous la bibliothèque, ferme le lanceur et ouvre-le de nouveau. Le bouton <strong>Mises à jour</strong> permet de modifier ce réglage ou de vérifier GitHub.</p>
+          </details>
         </section>
         <section class="guide-section" aria-labelledby="guide-sources-title">
           <h3 id="guide-sources-title">Ajouter des sources <span>· facultatif</span></h3>
@@ -416,8 +420,13 @@
     <div class="dialog-content">
       <h2 id="updates-title">Mises à jour</h2>
       <p id="updates-version"></p>
+      <label class="update-preference">
+        <input id="updates-automatic" type="checkbox" autocomplete="off" aria-describedby="updates-help" disabled>
+        <span>Télécharger automatiquement les versions stables</span>
+      </label>
+      <p class="fine-print" id="updates-help">Garde le lanceur ouvert pendant le téléchargement. La nouvelle version démarre à la prochaine ouverture.</p>
       <p id="updates-status" class="notice" role="status" aria-live="polite" hidden></p>
-      <a class="button button-primary" id="update-link" target="_blank" rel="noopener noreferrer" hidden>Télécharger sur GitHub <span aria-hidden="true">↗</span></a>
+      <a class="button button-secondary" id="update-link" target="_blank" rel="noopener noreferrer" hidden>Voir la version sur GitHub <span aria-hidden="true">↗</span></a>
       <div class="form-actions">
         <button class="button button-secondary" id="updates-close" type="button">Fermer</button>
         <button class="button button-secondary" id="updates-check" type="button">Vérifier</button>

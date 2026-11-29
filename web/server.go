@@ -29,6 +29,7 @@ type studioServer struct {
 	modelAPI                                      modelAPI
 	modelKeys                                     *modelkeys.Keys
 	schedule                                      *schedule.Store
+	updater                                       *updater
 	storageWarning                                string
 	sourceSettings                                *sourceStore
 	fetchSource                                   func(context.Context, sources.Provider, sources.Settings, time.Time) ([]sources.Headline, error)
@@ -66,7 +67,8 @@ func (s *studioServer) handler() http.Handler {
 	mux.HandleFunc("POST /api/manual/finish", s.withSession(true, s.finishManual))
 	mux.HandleFunc("GET /api/schedule", s.withSession(true, s.scheduleState))
 	mux.HandleFunc("POST /api/schedule", s.withSession(true, s.changeSchedule))
-	mux.HandleFunc("GET /api/update", s.withSession(true, checkUpdate))
+	mux.HandleFunc("GET /api/update", s.withSession(true, s.updateStatus))
+	mux.HandleFunc("POST /api/update", s.withSession(true, s.changeUpdate))
 	mux.HandleFunc("GET /api/sources", s.withSession(true, s.sourceStatus))
 	mux.HandleFunc("GET /api/sources/market", s.withSession(true, s.marketSourceStatus))
 	mux.HandleFunc("POST /api/sources/market", s.withSession(true, s.changeMarketSource))

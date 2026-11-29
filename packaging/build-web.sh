@@ -2,7 +2,7 @@
 set -eu
 
 cd "$(dirname "$0")/.."
-version=${BRIEF_VERSION:-0.5.0}
+version=${BRIEF_VERSION:-0.5.1}
 if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
     printf '%s\n' 'BRIEF_VERSION doit avoir le format 1.2.3.' >&2
     exit 1
@@ -49,7 +49,7 @@ for target in darwin-arm64 darwin-amd64 windows-amd64 windows-arm64; do
     mkdir "$folder"
     MACOSX_DEPLOYMENT_TARGET="$macos_min" CGO_CFLAGS="${CGO_CFLAGS:--O2 -g} -Werror=unguarded-availability-new" \
         CGO_ENABLED="$cgo" GOOS="$platform" GOARCH="$cpu" go build -trimpath \
-        -ldflags="-s -w -X main.version=$version" -o "$folder/$binary" ./web
+        -ldflags="-s -w -X main.version=$version -X main.autoUpdates=on" -o "$folder/$binary" ./web
     if [ "$platform" = darwin ]; then
         declared_min=$(/usr/bin/vtool -show-build "$folder/$binary" | awk '$1 == "minos" { print $2 }')
         if [ "$declared_min" != "$macos_min" ]; then
@@ -89,6 +89,9 @@ Brief Studio Web $version · $label $architecture
 6. Dans Planification, choisis les jours, l’heure, le fuseau et le modèle.
    Autorise la génération automatique avec ton fournisseur connecté.
    Le lanceur doit rester ouvert et l’ordinateur éveillé.
+7. Mises à jour télécharge les nouvelles versions stables de GitHub pendant
+   que Brief Studio est ouvert. Quand la version est prête, relance le même
+   lanceur pour l’appliquer. Tu peux désactiver ce mode ou vérifier manuellement.
 
 Garde la fenêtre de lancement ouverte. Ferme-la pour arrêter l’app.
 Le Trousseau macOS ou la protection Windows conserve les accès sous ton
