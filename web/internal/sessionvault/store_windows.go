@@ -45,6 +45,20 @@ func openModelStore(profileDir string) (Store, error) {
 	return openWindowsStore(profileDir, windowsModelKeysFile, windowsModelPurpose)
 }
 
+func openDiscordSourceStore(profileDir string) (Store, error) {
+	return openWindowsStore(profileDir, ".source-discord.dpapi", "Brief Studio Web Discord source v1")
+}
+
+func openXSourceStore(profileDir string) (Store, error) {
+	return openWindowsStore(profileDir, ".source-x.dpapi", "Brief Studio Web X source v1")
+}
+
+func privateProfileFile(file *os.File, _ os.FileInfo) bool {
+	var info syscall.ByHandleFileInformation
+	return syscall.GetFileInformationByHandle(syscall.Handle(file.Fd()), &info) == nil &&
+		info.NumberOfLinks == 1 && info.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT == 0
+}
+
 func openWindowsStore(profileDir, filename, purpose string) (Store, error) {
 	if windowsSystemDirectory.Find() != nil || windowsMoveFile.Find() != nil {
 		return nil, ErrUnavailable

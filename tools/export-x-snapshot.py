@@ -38,6 +38,8 @@ def parse_args(argv):
     parser.add_argument("--health", type=Path, help="fichier health.json du collecteur SQLite")
     parser.add_argument("--observed-at", help="heure réelle de la capture Bird au format RFC 3339")
     parser.add_argument("--accounts", default="deitaone", help="un à cinq comptes X séparés par des virgules")
+    parser.add_argument("--include-excerpts", action="store_true",
+                        help="inclure des extraits courts des publications publiques")
     parser.add_argument("--output", required=True, type=Path, help="chemin du fichier JSON à produire")
     args = parser.parse_args(argv)
     if args.bird_stdin and args.health is not None:
@@ -116,10 +118,11 @@ def collector_observed_at(path, accounts, now):
     return observed
 
 
-def database_posts(path, accounts, earliest, observed):
+def database_posts(path, accounts, earliest, observed, include_excerpts=False):
     placeholders = ", ".join("?" for _ in accounts)
+    text_column = "text" if include_excerpts else "NULL"
     query = f"""
-        SELECT id, account, timestamp
+        SELECT id, account, timestamp, {text_column}
         FROM posts
         WHERE digest_batch = 'x-scraper' AND lower(account) IN ({placeholders})
           AND length(id) BETWEEN 1 AND 19 AND id GLOB '[1-9]*' AND id NOT GLOB '*[^0-9]*'
@@ -131,10 +134,10 @@ def database_posts(path, accounts, earliest, observed):
     params = (*("@" + account for account in accounts), format_date(earliest), format_date(observed), MAX_POSTS)
     with closing(sqlite3.connect(uri, uri=True, timeout=2)) as database:
         rows = database.execute(query, params).fetchall()
-    return [(ident, normalize_handle(account), parse_date(stamp)) for ident, account, stamp in rows]
+    return [(ident, normalize_handle(account), parse_date(stamp), text) for ident, account, stamp, text in rows]
 
 
-def bird_posts(rows, accounts):
+def bird_posts(rows, accounts, include_excerpts=False):
     if not isinstance(rows, list):
         raise SnapshotError("La capture Bird doit être un tableau JSON de publications.")
     posts = []
@@ -148,7 +151,7 @@ def bird_posts(rows, accounts):
         ident = row.get("id")
         published = parse_date(row.get("createdAt"), bird=True)
         if account in accounts and isinstance(ident, str) and POST_ID.fullmatch(ident) and published is not None:
-            posts.append((ident, account, published))
+            posts.append((ident, account, published, row.get("text") if include_excerpts else None))
     if rows and not posts:
         raise SnapshotError("La capture Bird ne contient aucune publication vérifiable des comptes demandés.")
     return posts
@@ -156,20 +159,33 @@ def bird_posts(rows, accounts):
 
 def snapshot(posts, accounts, earliest, observed):
     entries = {}
-    for ident, account, published in posts:
+    for ident, account, published, text in posts:
         if account not in accounts or not isinstance(ident, str) or not POST_ID.fullmatch(ident):
             continue
         if published is None or not earliest <= published <= observed:
             continue
         if ident not in entries or published > entries[ident][1]:
-            entries[ident] = (account, published)
+            entries[ident] = (account, published, text)
     ordered = sorted(entries.items(), key=lambda item: (item[1][1], len(item[0]), item[0]), reverse=True)
-    return {
+    payload = {
         "schema": SCHEMA,
         "observedAt": format_date(observed),
-        "posts": [{"id": ident, "account": account, "publishedAt": format_date(published)}
-                  for ident, (account, published) in ordered[:MAX_POSTS]],
+        "posts": [],
     }
+    for ident, (account, published, text) in ordered[:MAX_POSTS]:
+        post = {"id": ident, "account": account, "publishedAt": format_date(published)}
+        if isinstance(text, str):
+            excerpt = " ".join(text.split())[:240].encode("utf-8", "ignore")[:700].decode("utf-8", "ignore")
+            if excerpt:
+                post["text"] = excerpt
+        payload["posts"].append(post)
+    while len(encoded_snapshot(payload)) > 16 << 10:
+        payload["posts"].pop()
+    return payload
+
+
+def encoded_snapshot(payload):
+    return (json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
 
 
 def write_snapshot(path, payload):
@@ -183,11 +199,10 @@ def write_snapshot(path, payload):
             raise SnapshotError(reason)
     temporary = None
     try:
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", prefix=".x-snapshot-",
+        with tempfile.NamedTemporaryFile(mode="wb", prefix=".x-snapshot-",
                                          dir=path.parent, delete=False) as stream:
             temporary = Path(stream.name)
-            json.dump(payload, stream, ensure_ascii=True, separators=(",", ":"))
-            stream.write("\n")
+            stream.write(encoded_snapshot(payload))
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
@@ -206,7 +221,7 @@ def main(argv=None):
             now = datetime.now(timezone.utc)
             observed = parse_date(args.observed_at) if args.observed_at is not None else now
             verify_observed_at(observed, now)
-            posts = bird_posts(rows, accounts)
+            posts = bird_posts(rows, accounts, args.include_excerpts)
         else:
             database = args.database.expanduser()
             health = args.health.expanduser()
@@ -214,7 +229,7 @@ def main(argv=None):
                 raise SnapshotError("L’instantané doit être écrit dans un fichier distinct de la base et de son état.")
             now = datetime.now(timezone.utc)
             observed = collector_observed_at(health, accounts, now)
-            posts = database_posts(database, accounts, now - MAX_AGE, observed)
+            posts = database_posts(database, accounts, now - MAX_AGE, observed, args.include_excerpts)
         payload = snapshot(posts, accounts, now - MAX_AGE, observed)
         write_snapshot(output, payload)
     except SnapshotError as exc:

@@ -127,6 +127,26 @@ dialog p { margin: 0 0 .85rem; }
 .composer-manage { margin-inline-end: auto; }
 .manual-code { font: .84rem/1.5 var(--mono); }
 .manual-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem 1rem; margin: -.2rem 0 .65rem; font-size: .85rem; }
+#guide { width: min(39rem, calc(100% - 2rem)); }
+#guide[data-first-run="true"] {
+  position: fixed; inset: auto 1rem 1rem auto; z-index: 2; margin: 0;
+  box-shadow: 0 .6rem 2rem rgba(13, 29, 24, .16);
+}
+#guide .dialog-content { display: flex; flex-direction: column; max-height: calc(100vh - 2rem - 2px); }
+#guide[data-first-run="true"] .dialog-content { max-height: min(37rem, 73vh); }
+.guide-body { min-height: 0; overflow-y: auto; padding: .1rem .4rem .35rem 0; }
+.guide-section { border-top: 1px solid var(--line); padding-top: .8rem; margin-top: .8rem; }
+.guide-section h3 { font: 500 1.25rem/1.25 var(--serif); margin: 0 0 .45rem; }
+.guide-section h3 span { font: .78rem var(--sans); color: var(--muted); }
+.guide-section p, .guide-section li { font-size: .9rem; }
+.guide-section ol, .guide-section ul { margin: 0 0 .7rem; padding-inline-start: 1.35rem; }
+.guide-section li + li { margin-top: .35rem; }
+.guide-section details { border: 1px solid var(--line); border-radius: 4px; margin: .45rem 0; padding: .4rem .65rem; }
+.guide-section details[open] { background: var(--rail); }
+.guide-section summary { cursor: pointer; color: var(--deep); font-size: .87rem; font-weight: 650; }
+.guide-section details > p { margin: .55rem 0; }
+.guide-section .fine-print, .guide-knowledge li { font-size: .83rem; }
+.guide-section > .button { margin-top: .4rem; }
 #sources { width: min(47rem, calc(100% - 2rem)); }
 #sources .dialog-content { display: flex; flex-direction: column; max-height: calc(100vh - 2rem - 2px); }
 .sources-default { padding: .65rem .75rem; background: var(--rail); border-radius: 4px; font-size: .88rem; }

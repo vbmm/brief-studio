@@ -97,3 +97,24 @@ func TestMacModelKeyVaultUsesSeparateAccountAndSameProfileLock(t *testing.T) {
 		t.Fatalf("model-key startup did not hold the existing profile lock: %v", err)
 	}
 }
+
+func TestMacSourceVaultsUseDistinctAccountsUnderSharedLock(t *testing.T) {
+	profile := t.TempDir()
+	stores, lock, err := OpenAll(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	session := stores.Session.(*keychainStore).account
+	if stores.ModelKeys.(*keychainStore).account != session+".model-keys" ||
+		stores.Discord.(*keychainStore).account != session+".source-discord" ||
+		stores.X.(*keychainStore).account != session+".source-x" {
+		t.Fatal("source and model stores do not have distinct accounts")
+	}
+	if _, _, duplicate, err := OpenWithModelKeys(profile); !errors.Is(err, ErrInUse) || duplicate != nil {
+		if duplicate != nil {
+			_ = duplicate.Close()
+		}
+		t.Fatalf("source-key startup did not hold the existing profile lock: %v", err)
+	}
+}

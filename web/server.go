@@ -34,6 +34,8 @@ type studioServer struct {
 	fetchSource                                   func(context.Context, sources.Provider, sources.Settings, time.Time) ([]sources.Headline, error)
 	fetchPublicGEX                                func(context.Context, time.Time) (*sources.MarketSnapshot, error)
 	refreshBird                                   func(context.Context) (sources.XSnapshot, error)
+	fetchMacro                                    func(context.Context, time.Time) []engine.ContextFact
+	onboardingComplete                            bool
 
 	mu        sync.Mutex
 	pending   *chatgpt.Attempt
@@ -53,6 +55,8 @@ func (s *studioServer) handler() http.Handler {
 	mux.HandleFunc("POST /auth/start", s.withSession(false, s.startAuth))
 	mux.HandleFunc("GET /auth/callback", s.withSession(false, s.finishAuth))
 	mux.HandleFunc("GET /api/state", s.withSession(true, s.state))
+	mux.HandleFunc("POST /api/onboarding", s.withSession(true, s.finishOnboarding))
+	mux.HandleFunc("GET /api/knowledge", s.withSession(true, s.knowledgeStatus))
 	mux.HandleFunc("GET /api/models", s.withSession(true, s.listModels))
 	mux.HandleFunc("POST /api/model-keys/{provider}", s.withSession(true, s.changeModelKey))
 	mux.HandleFunc("POST /api/account/remember", s.withSession(true, s.rememberAccount))
@@ -69,6 +73,8 @@ func (s *studioServer) handler() http.Handler {
 	mux.HandleFunc("GET /api/sources/market/template", s.withSession(false, marketSourceTemplate))
 	mux.HandleFunc("POST /api/sources/market/public/test", s.withSession(true, s.testPublicGEX))
 	mux.HandleFunc("POST /api/sources/x/snapshot", s.withSession(true, s.changeXSnapshot))
+	mux.HandleFunc("POST /api/sources/discord/snapshot", s.withSession(true, s.changeDiscordSnapshot))
+	mux.HandleFunc("GET /api/sources/discord/template", s.withSession(false, discordSnapshotTemplate))
 	mux.HandleFunc("POST /api/sources/x/bird", s.withSession(true, s.birdSnapshot))
 	mux.HandleFunc("POST /api/sources/{provider}", s.withSession(true, s.changeSource))
 	mux.HandleFunc("POST /api/sources/{provider}/test", s.withSession(true, s.testSource))
@@ -204,6 +210,7 @@ func (s *studioServer) finishAuth(w http.ResponseWriter, r *http.Request) {
 func (s *studioServer) state(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
 	session, authError := s.session, s.authError
+	onboarded := s.onboardingComplete
 	modelProviders := map[modelapi.Provider]modelKeyStatus{
 		modelapi.Claude: {Configured: s.modelConnection(modelapi.Claude).key != ""},
 		modelapi.Gemini: {Configured: s.modelConnection(modelapi.Gemini).key != ""},
@@ -223,12 +230,14 @@ func (s *studioServer) state(w http.ResponseWriter, _ *http.Request) {
 		Version                string                               `json:"version"`
 		ModelProviders         map[modelapi.Provider]modelKeyStatus `json:"modelProviders"`
 		ModelKeyVaultAvailable bool                                 `json:"modelKeyVaultAvailable"`
+		OnboardingComplete     bool                                 `json:"onboardingComplete"`
 	}{
 		Connected: account.Connected, HasAccount: session != nil,
 		Remembered: account.Remembered, Persistence: account.Persistence, CanRetry: account.CanRetryRemember,
 		MarketClosed: engine.MarketClosed(time.Now()), Profile: account.Profile, AuthError: authError,
 		StorageWarning: s.storageWarning, Version: version,
 		ModelProviders: modelProviders, ModelKeyVaultAvailable: s.modelKeys != nil && s.modelKeys.Available(),
+		OnboardingComplete: onboarded,
 	}
 	writeJSON(w, http.StatusOK, response)
 }
@@ -417,6 +426,7 @@ func (s *studioServer) generationSources(ctx context.Context, gexMode engine.GEX
 	}
 	input := engine.GenerationSources{
 		News: s.gatherOptionalNews, Market: market, MarketReadFailed: marketErr != nil, GEXMode: gexMode,
+		Facts: s.fetchMacro, History: s.library.priorEvidence,
 	}
 	if gexMode == engine.PublicGEX {
 		// A missing public reading is displayed locally and never gates the brief.

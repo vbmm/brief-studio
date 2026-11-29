@@ -18,7 +18,7 @@ import (
 const walterHandle = "deitaone"
 
 // Bird invokes the installed macOS CLI with its existing Chrome profile.
-// Brief Studio consumes only the returned public post references.
+// Brief Studio consumes dated, bounded excerpts from public posts.
 type Bird struct{ path string }
 
 func FindBird() *Bird {
@@ -84,6 +84,7 @@ func parseBirdSnapshot(body []byte, cutoff time.Time) (XSnapshot, error) {
 	var rows []struct {
 		ID        string `json:"id"`
 		CreatedAt string `json:"createdAt"`
+		Text      string `json:"text"`
 		Author    struct {
 			Username  string `json:"username"`
 			Protected bool   `json:"protected"`
@@ -106,7 +107,11 @@ func parseBirdSnapshot(body []byte, cutoff time.Time) (XSnapshot, error) {
 			continue
 		}
 		seen[row.ID] = true
-		snapshot.Posts = append(snapshot.Posts, XSnapshotPost{ID: row.ID, Account: walterHandle, PublishedAt: published.UTC()})
+		text, _ := discordExcerpt(discordMessage{Content: row.Text})
+		if len(text) > 1024 {
+			text = ""
+		}
+		snapshot.Posts = append(snapshot.Posts, XSnapshotPost{ID: row.ID, Account: walterHandle, PublishedAt: published.UTC(), Text: text})
 		if len(snapshot.Posts) == xResultLimit {
 			break
 		}

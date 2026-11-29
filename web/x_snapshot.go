@@ -26,7 +26,7 @@ func (store *sourceStore) xSnapshotPath() string { return filepath.Join(store.di
 
 // The file can be refreshed externally by a local export. Check it on every use.
 func (store *sourceStore) readXSnapshot(now time.Time) (*sources.XSnapshot, bool, error) {
-	body, err := readLimited(store.xSnapshotPath(), 16<<10)
+	body, err := readLimited(store.xSnapshotPath(), 128<<10)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, false, nil
 	}

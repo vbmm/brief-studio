@@ -7,10 +7,10 @@ import (
 	"time"
 )
 
-func TestBirdSnapshotOnlyRetainsRecentPublicWalterReferences(t *testing.T) {
+func TestBirdSnapshotOnlyRetainsRecentPublicWalterPosts(t *testing.T) {
 	now := time.Date(2026, 11, 26, 11, 0, 0, 0, time.UTC)
 	input := `[
-		{"id":"1101","createdAt":"Wed Nov 25 18:42:03 +0000 2026","author":{"username":"DeItaone"},"text":"fixture must not be copied"},
+		{"id":"1101","createdAt":"Wed Nov 25 18:42:03 +0000 2026","author":{"username":"DeItaone"},"text":"Headline fixture https://example.com/article"},
 		{"id":"1101","createdAt":"2026-11-25T18:42:03Z","author":{"username":"deitaone"}},
 		{"id":"1102","createdAt":"2026-11-24T18:00:00Z","author":{"username":"deitaone"}},
 		{"id":"1103","createdAt":"2026-11-26T12:00:00Z","author":{"username":"deitaone"}},
@@ -21,7 +21,7 @@ func TestBirdSnapshotOnlyRetainsRecentPublicWalterReferences(t *testing.T) {
 	if err != nil || len(snapshot.Posts) != 1 || snapshot.Posts[0].ID != "1101" || snapshot.Posts[0].Account != walterHandle || snapshot.Validate(now) != nil {
 		t.Fatalf("unexpected Bird snapshot: %+v, %v", snapshot, err)
 	}
-	if got := snapshot.Headlines(now)[0]; got.Text != "" || got.URL != "https://x.com/deitaone/status/1101" {
+	if got := snapshot.Headlines(now)[0]; got.Text != "Headline fixture" || got.URL != "https://x.com/deitaone/status/1101" {
 		t.Fatalf("unexpected reference: %+v", got)
 	}
 	for _, empty := range []string{"[]", `[{"author":{"username":"other"}}]`, "not json"} {

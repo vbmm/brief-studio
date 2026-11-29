@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"briefstudio/web/internal/chatgpt"
+	"briefstudio/web/internal/engine"
 	"briefstudio/web/internal/modelapi"
 	"briefstudio/web/internal/modelkeys"
 	"briefstudio/web/internal/schedule"
@@ -27,7 +28,7 @@ import (
 	"briefstudio/web/internal/sources"
 )
 
-var version = "0.4.0"
+var version = "0.5.0"
 
 //go:embed ui/*
 var webAssets embed.FS
@@ -53,7 +54,7 @@ func run() error {
 		}
 		*dataDir = filepath.Join(base, "Brief Studio Web")
 	}
-	store, keyStore, lock, vaultErr := sessionvault.OpenWithModelKeys(*dataDir)
+	vaults, lock, vaultErr := sessionvault.OpenAll(*dataDir)
 	if errors.Is(vaultErr, sessionvault.ErrInUse) {
 		return vaultErr
 	}
@@ -73,16 +74,17 @@ func run() error {
 		return fmt.Errorf("ouvrir la boucle locale : %w", err)
 	}
 	defer listener.Close()
-	keys, _ := modelkeys.Open(keyStore)
+	keys, _ := modelkeys.Open(vaults.ModelKeys)
 	app := &studioServer{
 		origin: "http://" + listener.Addr().String(), host: listener.Addr().String(),
 		bootKey: randomKey(), browserKey: randomKey(), cookieName: fmt.Sprintf("brief_studio_%d", listener.Addr().(*net.TCPAddr).Port),
 		library: archive, client: chatgpt.New(), assets: assets,
-		sourceSettings: openSourceStore(*dataDir), fetchSource: sources.New().Fetch,
-		sessionStore: store, fetchPublicGEX: sources.FetchPublicGEX,
+		sourceSettings: openSourceStoreWithVault(*dataDir, vaults.Discord, vaults.X), fetchSource: sources.New().Fetch,
+		sessionStore: vaults.Session, fetchPublicGEX: sources.FetchPublicGEX,
+		onboardingComplete: readOnboarding(*dataDir), fetchMacro: engine.FetchPublicMacro,
 		modelAPI: modelapi.New(), modelKeys: keys,
 	}
-	app.session, err = app.client.RestoreSession(archive.hostID, store)
+	app.session, err = app.client.RestoreSession(archive.hostID, vaults.Session)
 	if vaultErr != nil || err != nil {
 		app.storageWarning = sessionvault.ErrUnavailable.Error()
 	}

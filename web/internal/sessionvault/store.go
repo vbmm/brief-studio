@@ -41,11 +41,61 @@ func OpenWithModelKeys(profileDir string) (sessionStore, modelStore Store, lock 
 		return nil, nil, nil, err
 	}
 	sessionStore, err = openStore(canonical)
-	modelStore, modelErr := openModelStore(canonical)
-	if modelErr != nil {
-		modelStore = nil
+	return sessionStore, openOptional(canonical, openModelStore), lock, err
+}
+
+// Stores separates ChatGPT, model credentials and each optional source.
+type Stores struct {
+	Session, ModelKeys, Discord, X Store
+}
+
+// OpenAll uses one profile lock for all vault items. The error describes the
+// profile lock or ChatGPT store; an unavailable optional store is nil.
+func OpenAll(profileDir string) (Stores, io.Closer, error) {
+	canonical, lock, err := openProfile(profileDir)
+	if err != nil {
+		return Stores{}, nil, err
 	}
-	return sessionStore, modelStore, lock, err
+	session, err := openStore(canonical)
+	return Stores{
+		Session: session, ModelKeys: openOptional(canonical, openModelStore),
+		Discord: openOptional(canonical, openDiscordSourceStore), X: openOptional(canonical, openXSourceStore),
+	}, lock, err
+}
+
+func openOptional(profile string, open func(string) (Store, error)) Store {
+	store, err := open(profile)
+	if err != nil {
+		return nil
+	}
+	return store
+}
+
+// ReadPrivateProfileFile reads bounded legacy settings without following a
+// linked file. The caller holds the profile lock for credential migration.
+func ReadPrivateProfileFile(path string, limit int64) ([]byte, error) {
+	before, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() || before.Size() > limit {
+		return nil, ErrUnavailable
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	after, err := file.Stat()
+	if err != nil || !os.SameFile(before, after) || !privateProfileFile(file, after) {
+		return nil, ErrUnavailable
+	}
+	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil || int64(len(data)) > limit {
+		clear(data)
+		return nil, ErrUnavailable
+	}
+	return data, nil
 }
 
 func openProfile(profileDir string) (string, io.Closer, error) {

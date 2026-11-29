@@ -18,7 +18,7 @@ let accountRead = 0;
 let modelKeyBusy = "";
 const sourceSettings = {};
 const busySources = new Set();
-const xSnapshotLimit = 16 * 1024;
+const sourceSnapshotLimit = 16 * 1024;
 const marketPath = "/api/sources/market";
 const marketSnapshotLimit = 16 * 1024;
 let sourceRead = 0;
@@ -34,6 +34,8 @@ let scheduleBriefId = "";
 let manualVisit = 0;
 let manualBusy = false;
 let manualDraft = null;
+let guideVisit = 0;
+let guideCompletionStarted = false;
 
 class APIError extends Error {
   constructor(status, message) {
@@ -389,6 +391,7 @@ function forgetModelKeys() {
 }
 
 function openAccount() {
+  closeGuide();
   const attempt = ++accountRead;
   const dialog = $("account");
   forgetModelKeys();
@@ -472,7 +475,7 @@ async function start() {
     const state = await api("/api/state");
     if (typeof state?.connected !== "boolean") throw new Error("État de Brief Studio indisponible.");
     syncAccount(state);
-    for (const id of ["account-button", "new-button", "sample-button", "updates-button", "sources-button", "schedule-button"]) $(id).disabled = false;
+    for (const id of ["account-button", "new-button", "sample-button", "guide-button", "updates-button", "sources-button", "schedule-button"]) $(id).disabled = false;
     let first = null;
     let archiveError = null;
     try {
@@ -489,6 +492,8 @@ async function start() {
     } else if (archiveError) {
       status("notice", errorMessage(archiveError), "error");
     }
+    if (!auth && state.onboardingComplete === false && !guideCompletionStarted
+        && !document.querySelector("dialog[open]")) openGuide(true);
   } catch (error) {
     const message = error.status === 401
       ? "Session locale expirée. Rouvre Brief Studio depuis le lanceur."
@@ -498,7 +503,58 @@ async function start() {
   }
 }
 
+function completeGuide() {
+  ++guideVisit;
+  if (shell.account?.onboardingComplete !== false || guideCompletionStarted) return;
+  guideCompletionStarted = true;
+  void api("/api/onboarding", "POST", {}).catch(() => { guideCompletionStarted = false; });
+}
+
+function closeGuide() {
+  const dialog = $("guide");
+  if (dialog.open) dialog.close();
+}
+
+function openGuide(firstRun = false) {
+  const dialog = $("guide");
+  if (dialog.open) {
+    $("guide-title").focus();
+    return;
+  }
+  dialog.dataset.firstRun = String(firstRun);
+  $("guide-close").textContent = firstRun ? "Passer" : "Fermer le guide";
+  if (firstRun) dialog.show();
+  else dialog.showModal();
+  $("guide-title").focus();
+  const visit = ++guideVisit;
+  const current = () => dialog.open && guideVisit === visit;
+  const recent = $("guide-knowledge-list");
+  recent.replaceChildren();
+  recent.hidden = true;
+  status("guide-knowledge-status", "Vérification de la base locale…");
+  void api("/api/knowledge").then((data) => {
+    if (!current()) return;
+    if (!Number.isSafeInteger(data?.snapshots) || data.snapshots < 0) throw new Error("État local indisponible.");
+    if (data.snapshots === 0) {
+      status("guide-knowledge-status", "Aucun relevé enregistré pour l’instant.");
+      return;
+    }
+    const latest = formatDate(data.latestCutoff);
+    const count = data.snapshots === 1 ? "1 relevé enregistré" : `${data.snapshots} relevés enregistrés`;
+    status("guide-knowledge-status", latest ? `${count} · dernier relevé le ${latest}.` : count + ".");
+    for (const item of Array.isArray(data.recent) ? data.recent.slice(0, 5) : []) {
+      const date = formatDate(item?.cutoff);
+      if (typeof item?.title !== "string" || !item.title.trim() || !date) continue;
+      recent.append(node("li", `${item.title.slice(0, 240)} · ${date}`));
+    }
+    recent.hidden = !recent.childNodes.length;
+  }).catch(() => {
+    if (current()) status("guide-knowledge-status", "État de la base locale indisponible.");
+  });
+}
+
 async function openComposer() {
+  closeGuide();
   const attempt = ++shell.loadingModels;
   const dialog = $("composer");
   shell.marketRecap = false;
@@ -873,12 +929,15 @@ function readSourceSettings(state, provider) {
       || typeof value.target !== "string" || value.target.length > 256) {
     throw new Error("Les réglages de cette source ne peuvent pas être affichés.");
   }
-  const saved = { configured: value.configured, persistent: value.persistent, target: value.target };
+  const saved = { configured: value.configured, persistent: value.persistent, target: value.target,
+    vaultAvailable: value.vaultAvailable === true,
+    removable: value.removable === true,
+    storageWarning: typeof value.storageWarning === "string" ? value.storageWarning.trim().slice(0, 600) : "" };
   if (provider === "x") saved.birdAvailable = value.birdAvailable === true;
   const snapshot = value.snapshot;
-  if (provider === "x" && snapshot != null) {
+  if (snapshot != null) {
     if (!Number.isSafeInteger(snapshot.count) || snapshot.count < 0 || typeof snapshot.stale !== "boolean") {
-      throw new Error("L’état du fichier X ne peut pas être affiché.");
+      throw new Error("L’état du fichier source ne peut pas être affiché.");
     }
     saved.snapshot = snapshot;
   }
@@ -895,19 +954,19 @@ function sourceControls(provider) {
   const saved = sourceSettings[provider];
   const busy = busySources.has(provider);
   const dirty = sourceChanged(provider);
-  const snapshot = provider === "x" && saved?.snapshot;
-  for (const field of ["target", "token", "persistent"]) $(`${provider}-${field}`).disabled = busy;
+  const snapshot = saved?.snapshot;
+  for (const field of ["target", "token"]) $(`${provider}-${field}`).disabled = busy;
+  $(`${provider}-persistent`).disabled = busy || !saved?.vaultAvailable;
   $(`${provider}-save`).disabled = busy;
   $(`${provider}-test`).disabled = busy || Boolean(snapshot) || !saved?.configured || dirty;
   $(`${provider}-remove`).disabled = busy;
   const hint = $(`${provider}-action-hint`);
-  hint.textContent = snapshot ? "Le fichier remplace l’API X sans appel facturable."
+  hint.textContent = snapshot
+    ? provider === "x" ? "Le fichier remplace l’API X sans appel facturable." : "Le fichier local remplace le connecteur Discord."
     : saved?.configured ? "Enregistre tes modifications avant de tester." : "Enregistre la source avant de la tester.";
   hint.hidden = busy || (!snapshot && saved?.configured && !dirty);
-  if (provider === "x") {
-    $("x-snapshot-pick").disabled = busy;
-    $("x-snapshot-remove").disabled = busy;
-  }
+  $(`${provider}-snapshot-pick`).disabled = busy;
+  $(`${provider}-snapshot-remove`).disabled = busy;
   $(`source-${provider}`).setAttribute("aria-busy", String(busy));
   $("sources-close").disabled = busySources.size > 0;
   $("x-bird-refresh").disabled = busySources.size > 0;
@@ -921,33 +980,38 @@ function showSourceSettings(provider, saved) {
   $(`${provider}-token-hint`).textContent = saved.configured
     ? "Laisse ce champ vide pour garder le jeton actuel."
     : "Le jeton reste en mémoire jusqu’à la fermeture du lanceur par défaut.";
+  const warning = saved.storageWarning || (!saved.vaultAvailable ? "Coffre système indisponible. Le jeton peut être utilisé pour ce lancement." : "");
+  status(`${provider}-storage-warning`, warning);
   sourceIndicator(provider, saved);
-  $(`${provider}-remove`).hidden = !saved.configured;
-  if (provider === "x") showXSnapshot(saved);
+  $(`${provider}-remove`).hidden = !saved.configured && !saved.removable;
+  showSourceSnapshot(provider, saved);
   sourceControls(provider);
 }
 
 function sourceIndicator(provider, saved) {
   const indicator = $(`${provider}-state`);
-  const snapshot = provider === "x" && saved.snapshot;
+  const snapshot = saved.snapshot;
   indicator.dataset.active = String(snapshot ? !snapshot.stale : saved.configured);
   indicator.textContent = snapshot ? "Fichier local"
     : !saved.configured ? "Désactivée"
     : saved.persistent ? "Active · sur cet ordinateur" : "Active · pour cette session";
 }
 
-function showXSnapshot(saved) {
+function showSourceSnapshot(provider, saved) {
   const { snapshot, birdAvailable } = saved;
-  $("x-bird-refresh").hidden = !birdAvailable;
-  $("x-bird-unavailable").hidden = birdAvailable;
-  const summary = $("x-snapshot-summary");
+  if (provider === "x") {
+    $("x-bird-refresh").hidden = !birdAvailable;
+    $("x-bird-unavailable").hidden = birdAvailable;
+  }
+  const summary = $(`${provider}-snapshot-summary`);
   summary.hidden = !snapshot;
-  $("x-snapshot-remove").hidden = !snapshot;
+  $(`${provider}-snapshot-remove`).hidden = !snapshot;
   if (!snapshot) {
     summary.textContent = "";
     return;
   }
-  const count = snapshot.count === 1 ? "1 publication" : `${snapshot.count} publications`;
+  const noun = provider === "discord" ? "message" : "publication";
+  const count = `${snapshot.count} ${noun}${snapshot.count === 1 ? "" : "s"}`;
   const date = formatDate(snapshot.latest) || formatDate(snapshot.observedAt);
   summary.dataset.stale = String(snapshot.stale);
   summary.textContent = `${snapshot.stale ? "Fichier périmé" : "Fichier récent"} · ${count}${date ? " · " + date : ""}`;
@@ -1083,6 +1147,7 @@ function showSchedule(next) {
 }
 
 async function openSchedule() {
+  closeGuide();
   const visit = ++scheduleVisit;
   const dialog = $("schedule");
   scheduleState = undefined;
@@ -1283,15 +1348,16 @@ async function testPublicGex() {
 }
 
 async function openSources() {
+  closeGuide();
   const attempt = ++sourceRead;
   $("source-grid").hidden = true;
   for (const provider of sourceProviders) {
     $(`${provider}-token`).value = "";
+    $(`${provider}-snapshot-file`).value = "";
     status(`${provider}-status`);
+    status(`${provider}-snapshot-status`);
   }
-  $("x-snapshot-file").value = "";
   $("market-file").value = "";
-  status("x-snapshot-status");
   status("market-status");
   status("market-public-status");
   status("sources-status", "Chargement des sources…");
@@ -1348,7 +1414,7 @@ async function saveSource(provider, remove = false) {
   const tokenField = $(`${provider}-token`);
   const body = remove ? { target: "", token: "", persistent: false, remove: true }
     : { target: $(`${provider}-target`).value.trim(), token: tokenField.value.trim(),
-        persistent: $(`${provider}-persistent`).checked };
+        persistent: sourceSettings[provider].vaultAvailable && $(`${provider}-persistent`).checked };
   if (!remove && !sourceSettings[provider].configured && !body.token) {
     status(`${provider}-status`, "Saisis un jeton pour activer cette source.", "error");
     tokenField.focus();
@@ -1399,47 +1465,61 @@ async function testSource(provider) {
   }
 }
 
-async function changeXSnapshot({ file, useBird = false } = {}) {
-  if (!sourceSettings.x || busySources.has("x")) return;
-  if (useBird && (!sourceSettings.x.birdAvailable || busySources.size > 0)) return;
-  if (file && (!/\.json$/i.test(file.name) || file.size === 0 || file.size > xSnapshotLimit)) {
-    status("x-snapshot-status", "Choisis un fichier JSON non vide de 16 Ko maximum.", "error");
+async function changeSourceSnapshot(provider, { file, useBird = false } = {}) {
+  const source = sourceSettings[provider];
+  if (!source || busySources.has(provider)) return;
+  if (useBird && (provider !== "x" || !source.birdAvailable || busySources.size > 0)) return;
+  const statusID = `${provider}-snapshot-status`;
+  const label = provider === "discord" ? "Discord" : "X";
+  if (file && (!/\.json$/i.test(file.name) || file.size === 0 || file.size > sourceSnapshotLimit)) {
+    status(statusID, "Choisis un fichier JSON non vide de 16 Ko maximum.", "error");
     return;
   }
-  busySources.add("x");
-  sourceControls("x");
-  status("x-snapshot-status", useBird ? "Actualisation avec Bird…"
-    : file ? "Importation du fichier X…" : "Retrait du fichier X…");
+  busySources.add(provider);
+  sourceControls(provider);
+  status(statusID, useBird ? "Actualisation avec Bird…"
+    : file ? `Importation du fichier ${label}…` : `Retrait du fichier ${label}…`);
   try {
     const state = useBird ? await api("/api/sources/x/bird", "POST", {})
-      : await api("/api/sources/x/snapshot", "POST", file ?? { remove: true });
-    const saved = readSourceSettings(state, "x");
+      : await api(`/api/sources/${provider}/snapshot`, "POST", file ?? { remove: true });
+    const saved = readSourceSettings(state, provider);
     // Updating the snapshot does not overwrite unfinished API edits.
-    sourceSettings.x.snapshot = saved.snapshot;
-    sourceSettings.x.birdAvailable = saved.birdAvailable;
-    sourceIndicator("x", sourceSettings.x);
-    showXSnapshot(sourceSettings.x);
-    status("x-snapshot-status", useBird ? "Publications X actualisées avec Bird." : file ? "Fichier X importé."
-      : saved.configured ? "Fichier retiré. L’API X est de nouveau active." : "Fichier X retiré.");
+    source.snapshot = saved.snapshot;
+    source.birdAvailable = saved.birdAvailable;
+    sourceIndicator(provider, source);
+    showSourceSnapshot(provider, source);
+    status(statusID, useBird ? "Publications X actualisées avec Bird." : file ? `Fichier ${label} importé.`
+      : saved.configured ? `Fichier retiré. Le connecteur ${label} est de nouveau actif.` : `Fichier ${label} retiré.`);
   } catch (error) {
     let message = error?.status === 400 || error?.status === 413 || error?.status === 422
-      ? "Ce fichier ne correspond pas au format d’import X."
-      : "La modification du fichier X a échoué. Réessaie.";
+      ? `Ce fichier ne correspond pas au format d’import ${label}.`
+      : `La modification du fichier ${label} a échoué. Réessaie.`;
     if (useBird) {
       message = error?.status === 409 ? "Une autre opération est en cours. Réessaie dans un instant."
         : error?.status === 503 ? "Connecteur Bird local indisponible. Tu peux importer un fichier JSON."
         : "Bird n’a pas pu actualiser les publications. Vérifie la connexion X du connecteur, puis réessaie.";
     }
-    status("x-snapshot-status", message, "error");
+    status(statusID, message, "error");
   } finally {
-    busySources.delete("x");
-    sourceControls("x");
-    $(useBird && sourceSettings.x.birdAvailable ? "x-bird-refresh" : "x-snapshot-pick").focus();
+    busySources.delete(provider);
+    sourceControls(provider);
+    $(useBird && source.birdAvailable ? "x-bird-refresh" : `${provider}-snapshot-pick`).focus();
   }
 }
 
 $("sample-button").dataset.id = "sample";
 $("sample-button").addEventListener("click", () => { void selectBrief("sample"); });
+$("guide-button").addEventListener("click", () => openGuide());
+$("guide-close").addEventListener("click", closeGuide);
+$("guide").addEventListener("close", () => {
+  if (!$("guide").open) completeGuide();
+});
+$("guide").addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && $("guide").dataset.firstRun === "true") closeGuide();
+});
+$("guide-start").addEventListener("click", () => { void openComposer(); });
+$("guide-accounts").addEventListener("click", openAccount);
+$("guide-sources").addEventListener("click", () => { void openSources(); });
 $("retry-button").addEventListener("click", () => location.reload());
 $("new-button").addEventListener("click", () => { void openComposer(); });
 $("composer-dismiss").addEventListener("click", () => $("composer").close());
@@ -1480,6 +1560,7 @@ for (const provider of apiKeyProviders) {
 }
 window.addEventListener("pagehide", forgetModelKeys);
 $("updates-button").addEventListener("click", () => {
+  closeGuide();
   $("updates-version").textContent = "Version installée " + (shell.account?.version || "inconnue");
   $("updates").showModal();
 });
@@ -1511,8 +1592,10 @@ if (typeof Intl.supportedValuesOf === "function") {
   }));
 }
 function forgetSourceTokens() {
-  for (const provider of sourceProviders) $(`${provider}-token`).value = "";
-  $("x-snapshot-file").value = "";
+  for (const provider of sourceProviders) {
+    $(`${provider}-token`).value = "";
+    $(`${provider}-snapshot-file`).value = "";
+  }
   $("market-file").value = "";
 }
 $("sources-close").addEventListener("click", () => {
@@ -1535,15 +1618,15 @@ for (const provider of sourceProviders) {
   });
   $(`${provider}-test`).addEventListener("click", () => { void testSource(provider); });
   $(`${provider}-remove`).addEventListener("click", () => { void saveSource(provider, true); });
+  $(`${provider}-snapshot-pick`).addEventListener("click", () => $(`${provider}-snapshot-file`).click());
+  $(`${provider}-snapshot-file`).addEventListener("change", (event) => {
+    const file = event.target.files[0];
+    event.target.value = "";
+    if (file) void changeSourceSnapshot(provider, { file });
+  });
+  $(`${provider}-snapshot-remove`).addEventListener("click", () => { void changeSourceSnapshot(provider); });
 }
-$("x-snapshot-pick").addEventListener("click", () => $("x-snapshot-file").click());
-$("x-bird-refresh").addEventListener("click", () => { void changeXSnapshot({ useBird: true }); });
-$("x-snapshot-file").addEventListener("change", (event) => {
-  const file = event.target.files[0];
-  event.target.value = "";
-  if (file) void changeXSnapshot({ file });
-});
-$("x-snapshot-remove").addEventListener("click", () => { void changeXSnapshot(); });
+$("x-bird-refresh").addEventListener("click", () => { void changeSourceSnapshot("x", { useBird: true }); });
 $("market-import").addEventListener("click", () => $("market-file").click());
 $("market-file").addEventListener("change", (event) => {
   const file = event.target.files[0];

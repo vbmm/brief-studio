@@ -19,13 +19,14 @@ import (
 const schema = "nq-es-brief/v1"
 
 type Document struct {
-	Schema       string   `json:"schema"`
-	Title        string   `json:"title"`
-	GeneratedAt  string   `json:"generatedAt"`
-	Text         string   `json:"text"`
-	Sources      []Source `json:"sources,omitempty"`
-	LocalGEX     string   `json:"localGex,omitempty"`
-	MarketClosed bool     `json:"marketClosed,omitempty"`
+	Schema       string           `json:"schema"`
+	Title        string           `json:"title"`
+	GeneratedAt  string           `json:"generatedAt"`
+	Text         string           `json:"text"`
+	Sources      []Source         `json:"sources,omitempty"`
+	LocalGEX     string           `json:"localGex,omitempty"`
+	MarketClosed bool             `json:"marketClosed,omitempty"`
+	Context      *ContextSnapshot `json:"context,omitempty"`
 }
 
 type Source struct {
@@ -40,6 +41,8 @@ func Generate(ctx context.Context, note, sourceURL string, analyze func(context.
 
 type GenerationSources struct {
 	News             func(context.Context, time.Time) []NewsFeed
+	Facts            func(context.Context, time.Time) []ContextFact
+	History          func(time.Time) []ContextFact
 	Market           *sources.MarketSnapshot
 	MarketReadFailed bool
 	PublicGEX        *sources.MarketSnapshot
@@ -125,6 +128,8 @@ type collectedBrief struct {
 	feed         fedFeed
 	calendar     economicCalendar
 	news         []NewsFeed
+	facts        []ContextFact
+	history      []ContextFact
 	market       marketInput
 	localGEX     string
 	hasPublicGEX bool
@@ -149,6 +154,7 @@ func (b *collectedBrief) collect(ctx context.Context, load fetchFunc, input Gene
 	}
 	market.unreadable = input.MarketReadFailed
 	b.market = market
+	b.freezeMarketInputs()
 	if input.GEXMode == PublicGEX {
 		b.localGEX, err = publicGEXReadout(input.PublicGEX, b.cutoff)
 		b.hasPublicGEX = err == nil
@@ -162,11 +168,23 @@ func (b *collectedBrief) collect(ctx context.Context, load fetchFunc, input Gene
 	fedChan := make(chan fedFeed, 1)
 	calendarChan := make(chan economicCalendar, 1)
 	newsChan := make(chan []NewsFeed, 1)
+	factsChan := make(chan []ContextFact, 1)
+	historyChan := make(chan []ContextFact, 1)
 	cutoff := b.cutoff
 	go func() { nqChan <- fetchObservation(feedsCtx, load, nq, cutoff) }()
 	go func() { esChan <- fetchObservation(feedsCtx, load, es, cutoff) }()
 	go func() { fedChan <- fetchFed(feedsCtx, load, cutoff) }()
 	go func() { calendarChan <- fetchCalendar(feedsCtx, load, cutoff) }()
+	if input.Facts != nil {
+		go func() { factsChan <- selectedFacts(input.Facts(feedsCtx, cutoff), cutoff, maxContextFacts) }()
+	} else {
+		factsChan <- nil
+	}
+	if input.History != nil {
+		go func() { historyChan <- selectedFacts(input.History(cutoff), cutoff, maxHistoryFacts) }()
+	} else {
+		historyChan <- nil
+	}
 	for index, channel := range []chan observation{nqChan, esChan} {
 		select {
 		case b.observations[index] = <-channel:
@@ -200,17 +218,29 @@ func (b *collectedBrief) collect(ctx context.Context, load fetchFunc, input Gene
 	case <-ctx.Done():
 		return ctx.Err()
 	}
+	b.news = retainedNews(b.news, cutoff)
+	select {
+	case b.facts = <-factsChan:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	select {
+	case b.history = <-historyChan:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 	return ctx.Err()
 }
 
 func (b *collectedBrief) prompt(reference string) string {
-	return buildPrompt(b.observations, b.note, b.feed, b.calendar, reference) + b.market.prompt() + newsPrompt(b.news)
+	return buildPrompt(b.observations, b.note, b.feed, b.calendar, reference) + b.market.prompt() +
+		factPrompt(b.facts, b.history) + newsPrompt(b.news)
 }
 
 func (b *collectedBrief) document(views assessment, finished time.Time) Document {
-	doc := render(b.observations, views, b.note, b.source, b.feed, b.calendar, b.news, b.market,
-		b.marketClosed, b.hasPublicGEX, b.cutoff, finished)
+	doc := render(b, views, finished)
 	doc.LocalGEX = b.localGEX
+	doc.Context = b.evidenceSnapshot()
 	return doc
 }
 
@@ -366,13 +396,14 @@ func (m modelView) watchText(obs observation, hasContext bool, imported sources.
 	}
 }
 
-func render(observations [2]observation, assessed assessment, note string, source *Source, feed fedFeed, calendar economicCalendar, news []NewsFeed, market marketInput, marketClosed, hasPublicGEX bool, cutoff, finished time.Time) Document {
+func render(b *collectedBrief, assessed assessment, finished time.Time) Document {
+	cutoff := b.cutoff
 	doc := Document{
 		Schema: schema, GeneratedAt: iso(finished),
 		Title: "Brief NQ / ES · " + cutoff.In(newYork).Format("2006-01-02"),
 	}
 	var draft strings.Builder
-	if marketClosed {
+	if b.marketClosed {
 		doc.MarketClosed = true
 		doc.Title = "Récap NQ / ES · marché fermé · " + cutoff.In(newYork).Format("2006-01-02")
 		draft.WriteString("## Récapitulatif de marché fermé\n\nLa séance Globex est fermée selon les horaires CME. Les cours indiqués sont les dernières observations différées disponibles.\n\n")
@@ -381,14 +412,15 @@ func render(observations [2]observation, assessed assessment, note string, sourc
 		draft.WriteString("## Lecture du jour\n\n")
 	}
 	fmt.Fprintf(&draft, "Observations disponibles à %s ET. Cotations CME différées via Yahoo Finance.\n\n", localDate(cutoff))
-	fmt.Fprintf(&draft, "- **Mode** %s.\n\n", market.modeLabel())
-	calendar.writeSection(&draft, cutoff)
-	hasContext := note != "" || len(feed.items) != 0 || len(calendar.Events) != 0 || len(discordContext(news)) != 0
+	fmt.Fprintf(&draft, "- **Mode** %s.\n\n", b.market.modeLabel())
+	b.calendar.writeSection(&draft, cutoff)
+	hasContext := b.note != "" || len(b.feed.items) != 0 || len(b.calendar.Events) != 0 ||
+		newsPrompt(b.news) != "" || len(b.facts) != 0
 	views := [2]modelView{assessed.NQ, assessed.ES}
-	for index, obs := range observations {
+	for index, obs := range b.observations {
 		fmt.Fprintf(&draft, "## %s · %s\n\n- **Dernière observation** ", obs.symbol, obs.name)
 		shownQuote := obs.quote
-		if marketClosed && shownQuote == nil {
+		if b.marketClosed && shownQuote == nil {
 			shownQuote = obs.lastSeenQuote
 		}
 		if shownQuote != nil {
@@ -401,42 +433,43 @@ func render(observations [2]observation, assessed assessment, note string, sourc
 		} else {
 			draft.WriteString("- **Séance RTH** série complète indisponible.\n")
 		}
-		market.writeInstrument(&draft, obs.symbol)
-		if marketClosed {
+		b.market.writeInstrument(&draft, obs.symbol)
+		if b.marketClosed {
 			draft.WriteByte('\n')
 		} else {
 			view := views[index]
-			fmt.Fprintf(&draft, "- **Vue** %s\n- **À surveiller** %s\n\n", view.reading(obs), view.watchText(obs, hasContext, market.instruments[obs.symbol]))
+			fmt.Fprintf(&draft, "- **Vue** %s\n- **À surveiller** %s\n\n", view.reading(obs), view.watchText(obs, hasContext, b.market.instruments[obs.symbol]))
 		}
 		if shownQuote != nil || obs.session != nil {
 			doc.Sources = append(doc.Sources, obs.source())
 		}
 	}
-	doc.Sources = append(doc.Sources, calendar.Sources...)
-	writeNews(&draft, &doc, news)
+	doc.Sources = append(doc.Sources, b.calendar.Sources...)
+	writeNews(&draft, &doc, b.news)
+	writeFacts(&draft, &doc, b.facts, b.history)
 	draft.WriteString("## Contexte et limites\n\n")
 	switch {
-	case !feed.available:
+	case !b.feed.available:
 		draft.WriteString("- Fil monétaire de la Fed indisponible.\n")
-	case len(feed.items) == 0:
+	case len(b.feed.items) == 0:
 		draft.WriteString("- Aucun communiqué des sept derniers jours dans le fil monétaire de la Fed.\n")
 	default:
-		for _, item := range feed.items {
+		for _, item := range b.feed.items {
 			fmt.Fprintf(&draft, "- **Fed · %s ET** %s\n", localDate(item.date), item.Title)
 			doc.Sources = append(doc.Sources, Source{Label: "Fed · " + item.Title, URL: item.URL})
 		}
 	}
-	if note != "" {
-		fmt.Fprintf(&draft, "- **Note saisie manuellement** %s\n", note)
+	if b.note != "" {
+		fmt.Fprintf(&draft, "- **Note saisie manuellement** %s\n", b.note)
 	}
-	if source != nil {
-		doc.Sources = append(doc.Sources, *source)
+	if b.source != nil {
+		doc.Sources = append(doc.Sources, *b.source)
 	}
-	market.writeLimits(&draft, &doc)
-	if hasPublicGEX {
+	b.market.writeLimits(&draft, &doc)
+	if b.hasPublicGEX {
 		draft.WriteString("- Le relevé GEX public est consultable dans Brief Studio.\n")
 	}
-	if marketClosed {
+	if b.marketClosed {
 		draft.WriteString("- Récapitulatif factuel sans analyse directionnelle.")
 	} else {
 		draft.WriteString("- Lecture descriptive des données en retard. Analyse sans ordre ni objectif de prix.")

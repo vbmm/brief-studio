@@ -134,3 +134,40 @@ func TestWindowsModelKeyVaultKeepsSessionCiphertextSeparate(t *testing.T) {
 		t.Fatalf("session namespace accepted model ciphertext: %v", err)
 	}
 }
+
+func TestWindowsSourceVaultCiphertextsCannotBeSwapped(t *testing.T) {
+	profile := t.TempDir()
+	stores, lock, err := OpenAll(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if stores.Session.(*windowsStore).path != filepath.Join(profile, windowsSessionFile) ||
+		stores.ModelKeys.(*windowsStore).path != filepath.Join(profile, windowsModelKeysFile) {
+		t.Fatal("source vault startup changed a pre-existing credential file identity")
+	}
+	discordRecord := []byte("synthetic Discord data")
+	xRecord := []byte("synthetic X data")
+	if err := stores.Discord.Save(discordRecord); err != nil {
+		t.Fatal(err)
+	}
+	if err := stores.X.Save(xRecord); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := stores.Discord.Load(); err != nil || !bytes.Equal(data, discordRecord) {
+		t.Fatalf("Discord record did not round trip: %v", err)
+	}
+	if data, err := stores.X.Load(); err != nil || !bytes.Equal(data, xRecord) {
+		t.Fatalf("X record did not round trip: %v", err)
+	}
+	sealed, err := os.ReadFile(filepath.Join(profile, ".source-discord.dpapi"))
+	if err != nil || len(sealed) == 0 || bytes.Contains(sealed, discordRecord) {
+		t.Fatalf("Discord record was missing or exposed as plaintext: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(profile, ".source-x.dpapi"), sealed, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stores.X.Load(); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("X vault accepted Discord ciphertext: %v", err)
+	}
+}

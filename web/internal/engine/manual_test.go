@@ -174,15 +174,17 @@ func TestManualNeverUsesClosedMarketQuotes(t *testing.T) {
 	}
 }
 
-func TestManualPreparationCapsCopySize(t *testing.T) {
+func TestManualPreparationCapsExternalExcerptBeforeCopy(t *testing.T) {
 	cutoff := dateAt("2026-11-24T14:00:00Z")
 	input := GenerationSources{News: func(context.Context, time.Time) []NewsFeed {
 		return []NewsFeed{{Provider: sources.Discord, Items: []sources.Headline{{
 			Text: strings.Repeat("x", maxManualBytes), PublishedAt: cutoff,
+			URL: "https://discord.com/channels/99/98/97",
 		}}}}
 	}}
 	manual, err := prepareManual(context.Background(), "", "", fixtureReference, input, manualFixture(cutoff, 600, 600), func() time.Time { return cutoff })
-	if err == nil || manual != nil {
-		t.Fatal("oversized prompt can be copied")
+	if err != nil || len(manual.Prompt()) > maxManualBytes || !strings.Contains(manual.Prompt(), strings.Repeat("x", 320)) ||
+		strings.Contains(manual.Prompt(), strings.Repeat("x", 321)) {
+		t.Fatal("oversized source excerpt was not bounded before copying")
 	}
 }

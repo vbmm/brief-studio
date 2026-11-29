@@ -118,6 +118,19 @@ func openModelStore(profileDir string) (Store, error) {
 	return openKeychainStore(profileDir, ".model-keys")
 }
 
+func openDiscordSourceStore(profileDir string) (Store, error) {
+	return openKeychainStore(profileDir, ".source-discord")
+}
+
+func openXSourceStore(profileDir string) (Store, error) {
+	return openKeychainStore(profileDir, ".source-x")
+}
+
+func privateProfileFile(_ *os.File, info os.FileInfo) bool {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	return ok && stat.Uid == uint32(os.Geteuid()) && stat.Nlink == 1 && info.Mode().Perm()&0o077 == 0
+}
+
 func openKeychainStore(profileDir, accountSuffix string) (Store, error) {
 	cdhash := C.briefStudioCodeHash()
 	if cdhash == 0 {

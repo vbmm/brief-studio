@@ -30,6 +30,7 @@
           <p class="empty-library" id="empty-library" hidden>Aucun brief généré.</p>
           <ul class="sample-list">
             <li><button type="button" id="sample-button" class="archive-entry" disabled>Exemple NQ / ES</button></li>
+            <li><button type="button" id="guide-button" class="archive-entry" disabled>Bien démarrer</button></li>
           </ul>
         </nav>
       </div>
@@ -59,6 +60,59 @@
       </div>
     </main>
   </div>
+
+  <dialog id="guide" aria-labelledby="guide-title">
+    <div class="dialog-content">
+      <h2 id="guide-title" tabindex="-1">Bien démarrer</h2>
+      <div class="guide-body">
+        <p>Les cotations NQ / ES, le calendrier américain et les communiqués de la Fed sont déjà inclus. Tu peux préparer un premier brief sans ajouter de source ni de clé API.</p>
+        <section class="guide-section" aria-labelledby="guide-write-title">
+          <h3 id="guide-write-title">Rédiger ton premier brief</h3>
+          <ol>
+            <li>Dans <strong>Nouveau brief</strong>, choisis <strong>Copier-coller · sans clé API</strong> et prépare le prompt. Vérifie les extraits et la note avant de les partager.</li>
+            <li>Colle le prompt dans une nouvelle conversation Claude ou Gemini. Copie la <strong>Réponse JSON</strong> du chat dans Brief Studio avant l’expiration indiquée, puis enregistre.</li>
+            <li>Ouvre le brief dans la bibliothèque et clique sur <strong>Exporter en HTML</strong> pour le lire hors ligne ou le partager. La note et les liens retenus font partie de l’export.</li>
+          </ol>
+          <p class="fine-print">Si la séance est fermée, le bouton <strong>Générer la synthèse</strong> produit un récapitulatif factuel sans IA.</p>
+          <details>
+            <summary>Rédaction directe et planification</summary>
+            <p>Dans <strong>Connexions IA</strong>, autorise un compte ChatGPT qui permet l’usage de son forfait, ou vérifie et enregistre une clé API <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">Claude Console</a> ou <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>. L’API utilise les quotas et la facturation de ton compte.</p>
+            <p>Avec une connexion active, <strong>Planification</strong> permet de choisir l’heure, le fuseau, les jours, le fournisseur et le modèle. Confirme l’autorisation de génération récurrente. Le lanceur reste ouvert et l’ordinateur éveillé. Le navigateur peut être fermé.</p>
+            <button class="button button-secondary" id="guide-accounts" type="button">Ouvrir Connexions IA</button>
+          </details>
+        </section>
+        <section class="guide-section" aria-labelledby="guide-sources-title">
+          <h3 id="guide-sources-title">Ajouter des sources <span>· facultatif</span></h3>
+          <p class="fine-print">Les extraits Discord et X retenus peuvent entrer dans le prompt copié ou être transmis au fournisseur choisi. Vérifie que tu peux les partager. Les jetons servent uniquement à connecter leurs sources.</p>
+          <details>
+            <summary>Discord</summary>
+            <p>Crée un bot dans le <a href="https://discord.com/developers/applications" target="_blank" rel="noopener noreferrer">portail développeur Discord</a>. Demande à un administrateur de l’ajouter au serveur avec <strong>Voir le salon</strong> et <strong>Voir les anciens messages</strong> sur le salon choisi. Active <em>Message Content Intent</em> si ton bot y a accès.</p>
+            <p>Dans <strong>Sources → Discord</strong>, saisis le lien ou l’identifiant du salon et le jeton du bot, puis <strong>Enregistrer → Tester</strong>. Si tu ne gères pas le bot, télécharge le modèle JSON et importe un export que tu as l’autorisation d’utiliser. Chaque message importé nécessite un permalien, une date et un extrait. Tu peux aussi copier un court extrait et son permalien dans le contexte macro d’un brief.</p>
+          </details>
+          <details>
+            <summary>X, Walter et Bird</summary>
+            <p>Dans <strong>Sources → X</strong>, saisis jusqu’à cinq comptes publics et le jeton Bearer de ton application <a href="https://developer.x.com/en/portal/dashboard" target="_blank" rel="noopener noreferrer">X Developer</a> autorisée à utiliser la recherche récente. Enregistre, puis teste. X peut facturer ces lectures.</p>
+            <p>Sur Mac, si Bird est déjà installé avec un profil Chrome connecté à X, utilise <strong>Actualiser Walter avec Bird</strong>. Sur Mac ou Windows, <strong>Importer un fichier X</strong> accepte un instantané local JSON des dernières 36 heures. Le fichier est prioritaire sur l’API jusqu’à son retrait.</p>
+          </details>
+          <details>
+            <summary>Niveaux et GEX</summary>
+            <p>Tu peux générer <strong>Sans GEX</strong>. Pour afficher le relevé public différé FlashAlpha dans Brief Studio, choisis <strong>Afficher le GEX public</strong>. Pour utiliser tes données, télécharge le modèle dans <strong>Sources → Niveaux et GEX</strong> et importe un relevé récent, en points du future correspondant à NQ=F ou ES=F.</p>
+          </details>
+          <button class="button button-secondary" id="guide-sources" type="button">Ouvrir Sources</button>
+        </section>
+        <section class="guide-section guide-knowledge" aria-labelledby="guide-knowledge-title">
+          <h3 id="guide-knowledge-title">Base de connaissances locale</h3>
+          <p class="fine-print">Les relevés conservés permettent de retrouver quand les observations ont été réunies pour un brief.</p>
+          <p id="guide-knowledge-status" class="fine-print" role="status"></p>
+          <ul id="guide-knowledge-list" hidden></ul>
+        </section>
+      </div>
+      <div class="form-actions">
+        <button class="button button-secondary" id="guide-close" type="button">Fermer le guide</button>
+        <button class="button button-primary" id="guide-start" type="button">Nouveau brief</button>
+      </div>
+    </div>
+  </dialog>
 
   <dialog id="composer" aria-labelledby="composer-title">
     <div class="dialog-content">
@@ -142,6 +196,16 @@
             <h3 id="discord-title">Discord</h3>
             <span class="source-state" id="discord-state"></span>
           </div>
+          <div class="source-snapshot">
+            <input id="discord-snapshot-file" type="file" accept=".json,application/json" hidden>
+            <div class="source-actions">
+              <button class="button button-secondary" id="discord-snapshot-pick" type="button">Importer un fichier Discord</button>
+              <a class="button button-secondary" href="/api/sources/discord/template" download>Télécharger le modèle</a>
+              <button class="source-disconnect" id="discord-snapshot-remove" type="button" hidden>Retirer le fichier Discord</button>
+            </div>
+            <p class="fine-print source-action-hint" id="discord-snapshot-summary" hidden></p>
+            <p id="discord-snapshot-status" class="notice" role="status" aria-live="polite" hidden></p>
+          </div>
           <p class="fine-print">Pour un brief avec IA, les extraits retenus sont transmis au fournisseur choisi. Leurs liens peuvent figurer dans l’export HTML.</p>
           <div class="field">
             <label for="discord-target">Salon Discord</label>
@@ -153,6 +217,7 @@
             <small class="fine-print" id="discord-token-hint"></small>
           </div>
           <label class="source-persist"><input id="discord-persistent" type="checkbox" autocomplete="off"> Garder le jeton sur cet ordinateur</label>
+          <p id="discord-storage-warning" class="fine-print source-action-hint" hidden></p>
           <div class="source-actions">
             <button class="button button-primary" id="discord-save" type="submit" aria-label="Enregistrer Discord">Enregistrer</button>
             <button class="button button-secondary" id="discord-test" type="button" aria-label="Tester Discord">Tester</button>
@@ -178,7 +243,7 @@
             <p class="fine-print source-action-hint" id="x-snapshot-summary" hidden></p>
             <p id="x-snapshot-status" class="notice" role="status" aria-live="polite" hidden></p>
           </div>
-          <p class="fine-print">Le brief et l’export conservent les liens des publications. En mode API, X peut facturer le test et la génération.</p>
+          <p class="fine-print">Le brief et l’export conservent les liens. Des extraits publics retenus peuvent entrer dans le contexte IA. X peut facturer le test et la génération en mode API.</p>
           <div class="field">
             <label for="x-target">Comptes X <span>séparés par des virgules</span></label>
             <input id="x-target" type="text" maxlength="256" placeholder="@deitaone, @autre" autocomplete="off" spellcheck="false" autocapitalize="none" required>
@@ -189,6 +254,7 @@
             <small class="fine-print" id="x-token-hint"></small>
           </div>
           <label class="source-persist"><input id="x-persistent" type="checkbox" autocomplete="off"> Garder le jeton sur cet ordinateur</label>
+          <p id="x-storage-warning" class="fine-print source-action-hint" hidden></p>
           <div class="source-actions">
             <button class="button button-primary" id="x-save" type="submit" aria-label="Enregistrer X">Enregistrer</button>
             <button class="button button-secondary" id="x-test" type="button" aria-label="Tester X">Tester</button>
@@ -220,7 +286,7 @@
           </div>
         </section>
       </div>
-      <p class="fine-print">Les jetons que tu choisis de conserver sont enregistrés en clair dans le profil local.</p>
+      <p class="fine-print">Les jetons restent en mémoire par défaut. Si tu les conserves, Brief Studio utilise le coffre système de ton ordinateur.</p>
       <div class="form-actions">
         <button class="button button-secondary" id="sources-close" type="button">Fermer</button>
       </div>

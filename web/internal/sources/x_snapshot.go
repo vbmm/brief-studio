@@ -19,6 +19,7 @@ type XSnapshotPost struct {
 	ID          string    `json:"id"`
 	Account     string    `json:"account"`
 	PublishedAt time.Time `json:"publishedAt"`
+	Text        string    `json:"text,omitempty"`
 }
 
 func (snapshot XSnapshot) Validate(now time.Time) error {
@@ -29,7 +30,7 @@ func (snapshot XSnapshot) Validate(now time.Time) error {
 	}
 	for _, post := range snapshot.Posts {
 		if !xID.MatchString(post.ID) || !xHandle.MatchString(post.Account) || post.PublishedAt.IsZero() ||
-			post.PublishedAt.After(snapshot.ObservedAt) {
+			post.PublishedAt.After(snapshot.ObservedAt) || len(post.Text) > 1024 {
 			return invalid
 		}
 	}
@@ -52,8 +53,9 @@ func (snapshot XSnapshot) Headlines(now time.Time) []Headline {
 			continue
 		}
 		seen[post.ID] = true
+		text, _ := discordExcerpt(discordMessage{Content: post.Text})
 		items = append(items, Headline{URL: "https://x.com/" + strings.ToLower(post.Account) + "/status/" + post.ID,
-			PublishedAt: post.PublishedAt.UTC()})
+			PublishedAt: post.PublishedAt.UTC(), Text: text})
 	}
 	slices.SortStableFunc(items, func(a, b Headline) int { return b.PublishedAt.Compare(a.PublishedAt) })
 	return items

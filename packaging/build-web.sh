@@ -2,7 +2,7 @@
 set -eu
 
 cd "$(dirname "$0")/.."
-version=${BRIEF_VERSION:-0.4.0}
+version=${BRIEF_VERSION:-0.5.0}
 if ! printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
     printf '%s\n' 'BRIEF_VERSION doit avoir le format 1.2.3.' >&2
     exit 1
@@ -72,14 +72,17 @@ Brief Studio Web $version · $label $architecture
 1. Décompresse ce dossier, puis ouvre $launcher.
 2. Ton navigateur affiche Brief Studio. Si besoin, copie l’adresse affichée
    dans la fenêtre de lancement dans la barre d’adresse du navigateur.
+   Ouvre Bien démarrer pour les étapes guidées et les sources facultatives.
 3. En séance, ouvre Nouveau brief. Choisis un fournisseur configuré dans
    Connexions IA (ChatGPT, Claude ou Gemini), ou Copier-coller · sans clé API.
    Dans ce dernier mode, prépare et relis le prompt, colle-le dans Claude
    ou Gemini, puis colle la réponse JSON dans Brief Studio.
    Lorsque le marché est fermé, Générer la synthèse utilise les dernières
    observations vérifiées.
-4. Pour ajouter Discord ou X, ouvre Sources dans Brief Studio, renseigne tes
-   accès, puis clique sur Enregistrer et Tester.
+4. Dans Sources, connecte Discord et X avec Enregistrer et Tester ou importe
+   un relevé JSON récent. Sur Mac, Actualiser Walter avec Bird est disponible
+   si Bird est déjà installé et configuré. L’option de conservation utilise
+   le coffre système de ce profil.
 5. Choisis Afficher le GEX public pour lire le relevé différé de FlashAlpha
    dans l’app lorsqu’il est disponible. Pour utiliser tes propres repères, importe
    le fichier dans Sources et choisis Avec GEX importé.

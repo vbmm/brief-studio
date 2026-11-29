@@ -24,10 +24,11 @@ type calendarFeed struct {
 }
 
 type economicCalendar struct {
-	Start, End time.Time
-	Events     []calendarEvent
-	Sources    []Source
-	Missing    []string
+	Start, End   time.Time
+	Events       []calendarEvent
+	Sources      []Source
+	Missing      []string
+	eventSources map[calendarEvent]Source
 }
 
 func fetchCalendar(ctx context.Context, load fetchFunc, cutoff time.Time) economicCalendar {
@@ -58,27 +59,28 @@ func fetchCalendar(ctx context.Context, load fetchFunc, cutoff time.Time) econom
 }
 
 func combineCalendar(start, end time.Time, feeds []calendarFeed) economicCalendar {
-	calendar := economicCalendar{Start: start, End: end, Events: []calendarEvent{}}
-	seen := make(map[calendarEvent]bool)
+	calendar := economicCalendar{Start: start, End: end, Events: []calendarEvent{},
+		eventSources: make(map[calendarEvent]Source)}
 	for _, feed := range feeds {
 		if !feed.Available || feed.Partial {
 			calendar.Missing = append(calendar.Missing, feed.Name)
 		}
 		used := feed.Available
+		source := Source{Label: "Calendrier · " + feed.Name, URL: feed.URL}
 		for _, event := range feed.Events {
 			if event.At.Before(start) || !event.At.Before(end) {
 				continue
 			}
 			event.At = event.At.UTC()
-			if seen[event] {
+			if _, seen := calendar.eventSources[event]; seen {
 				continue
 			}
-			seen[event] = true
+			calendar.eventSources[event] = source
 			used = true
 			calendar.Events = append(calendar.Events, event)
 		}
 		if used {
-			calendar.Sources = append(calendar.Sources, Source{Label: "Calendrier · " + feed.Name, URL: feed.URL})
+			calendar.Sources = append(calendar.Sources, source)
 		}
 	}
 	sort.Slice(calendar.Events, func(i, j int) bool {
@@ -88,6 +90,10 @@ func combineCalendar(start, end time.Time, feeds []calendarFeed) economicCalenda
 		}
 		return first.At.Before(second.At)
 	})
+	if len(calendar.Events) > maxContextCalendarEvents {
+		calendar.Events = calendar.Events[:maxContextCalendarEvents]
+		calendar.Missing = append(calendar.Missing, "les horaires au-delà de la limite de 64 événements")
+	}
 	return calendar
 }
 

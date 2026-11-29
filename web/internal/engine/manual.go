@@ -58,7 +58,6 @@ func prepareManual(ctx context.Context, note, sourceURL, reference string, input
 			expiresAt = obs.quote.time.Add(quoteAgeLimit)
 		}
 	}
-	brief.freezeInputs()
 	prompt := brief.prompt(reference)
 	if len(prompt) > maxManualBytes {
 		return nil, errors.New("La demande est trop longue à copier. Réduis le contexte et prépare une nouvelle demande.")
@@ -135,13 +134,9 @@ func exactObject(raw string, names ...string) (map[string]json.RawMessage, bool)
 	return fields, err == nil && token == json.Delim('}') && len(fields) == len(names) && d.Decode(new(any)) == io.EOF
 }
 
-func (b *collectedBrief) freezeInputs() {
-	// The fetchers own the public feed data. Optional sources can return
-	// borrowed slices and pointers, which must not affect the later render.
-	b.news = slices.Clone(b.news)
-	for i := range b.news {
-		b.news[i].Items = slices.Clone(b.news[i].Items)
-	}
+func (b *collectedBrief) freezeMarketInputs() {
+	// Imported levels can reference caller-owned values. Copy them before
+	// including them in the prompt and the archived context.
 	for symbol, input := range b.market.instruments {
 		if g := input.Gamma; g != nil {
 			owned := *g
