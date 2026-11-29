@@ -713,7 +713,8 @@ async function quickGenerate() {
       shell.marketRecap = false;
       fillComposerProviders(eligibleProviders(shell.account), "manual");
       $("gex-mode").value = selection.gexMode;
-      for (const id of ["composer-model-retry", "needs-account", "composer-signin", "composer-cancel-actions"]) $(id).hidden = true;
+      for (const id of ["composer-model-retry", "needs-account", "composer-signin", "generator"]) $(id).hidden = true;
+      $("composer-cancel-actions").hidden = false;
       status("composer-intro", "Préparation du prompt Claude ou Gemini.");
       await prepareManual({ gexMode: selection.gexMode, quick: true });
     } else {
@@ -1182,6 +1183,7 @@ function scheduleManualExpiry() {
 
 async function prepareManual(input) {
   const visit = ++manualVisit;
+  const composerVisit = shell.loadingModels;
   const current = () => visit === manualVisit;
   manualBusy = true;
   manualControls();
@@ -1206,10 +1208,11 @@ async function prepareManual(input) {
     $("manual-prompt").value = draft.prompt;
     $("manual-expiry").textContent = `Valable jusqu’au ${expiry}. Prépare un nouveau prompt si les observations ont expiré.`;
     $("generator").hidden = true;
+    $("composer-cancel-actions").hidden = true;
     $("manual-result").hidden = false;
     status("composer-intro", "Le prompt est prêt à copier dans Claude ou Gemini.");
     status("composer-status");
-    if (input.quick && !document.querySelector("dialog[open]")) $("composer").showModal();
+    if (input.quick && composerVisit === shell.loadingModels && !document.querySelector("dialog[open]")) $("composer").showModal();
     if ($("composer").open) $("manual-prompt").focus();
   } catch (error) {
     if (!current()) return;
