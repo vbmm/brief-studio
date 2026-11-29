@@ -42,6 +42,11 @@ func newReleaseNotice(installed string) *releaseNotice {
 			"Le guide Discord détaille l’accès à Stoic, le salon public analysis et les étapes pour connecter un bot ou importer des messages.",
 			"Le guide X explique comment ajouter les titres de Walter avec l’API X, Bird sur Mac ou un fichier JSON.",
 		}
+	case "0.6.2":
+		highlights = []string{
+			"L’essentiel présente les observations NQ et ES et les repères du calendrier avant le brief complet.",
+			"Le brouillon Claude ou Gemini sans clé se reprend depuis le même onglet jusqu’à son expiration.",
+		}
 	}
 	return &releaseNotice{state: releaseNotesState{
 		Version: installed, Highlights: highlights, URL: strings.TrimSuffix(releasesPage, "/tag/"),
