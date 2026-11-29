@@ -48,6 +48,7 @@ const manualExpiryMessage = "Ce prompt a expiré. Tes réglages sont conservés.
 let guideVisit = 0;
 let guideCompletionStarted = false;
 let guidedBrief = false;
+const guidedLoginKey = "brief-studio-guided-login";
 let returnToComposer = false;
 let updateState;
 let updateTimer;
@@ -731,6 +732,25 @@ async function quickGenerate() {
   }
 }
 
+function rememberGuidedLogin(fromGuide) {
+  try {
+    if (fromGuide && shell.account?.onboardingComplete === false) sessionStorage.setItem(guidedLoginKey, "1");
+    else sessionStorage.removeItem(guidedLoginKey);
+  } catch {
+    // The sign-in flow still works when this browser disallows tab storage.
+  }
+}
+
+function takeGuidedLogin() {
+  try {
+    const pending = sessionStorage.getItem(guidedLoginKey) === "1";
+    sessionStorage.removeItem(guidedLoginKey);
+    return pending;
+  } catch {
+    return false;
+  }
+}
+
 async function start() {
   const key = new URLSearchParams(location.hash.slice(1)).get("key");
   try {
@@ -745,7 +765,9 @@ async function start() {
     const initialSelection = shell.loadingBrief;
     for (const id of ["account-button", "new-button", "sample-button", "guide-button", "updates-button", "sources-button", "schedule-button", "welcome-start", "welcome-sample", "welcome-guide"]) $(id).disabled = false;
     const auth = new URLSearchParams(location.search).get("auth");
-    if (auth !== "ok" && auth !== "error") {
+    const returningFromAuth = auth === "ok" || auth === "error";
+    const resumeGuidedBrief = returningFromAuth && takeGuidedLogin();
+    if (!returningFromAuth) {
       if (state.onboardingComplete === false) openGuide();
       else if (releaseNews?.unread) openReleaseNews();
     }
@@ -771,6 +793,9 @@ async function start() {
       status("notice", state.authError || "Connexion à ChatGPT non confirmée.", "error");
     } else if (auth === "ok" && state.connected) {
       status("notice", "Compte ChatGPT connecté.");
+      if (resumeGuidedBrief && state.onboardingComplete === false && !document.querySelector("dialog[open]")) {
+        openComposer(true);
+      }
     } else if (archiveError) {
       status("notice", errorMessage(archiveError), "error");
     }
@@ -2170,6 +2195,7 @@ $("quick-modify").addEventListener("click", modifyQuickGeneration);
 $("quick-connect").addEventListener("click", openAccount);
 $("composer-dismiss").addEventListener("click", () => $("composer").close());
 $("composer-close").addEventListener("click", () => $("composer").close());
+$("composer-signin").addEventListener("submit", () => rememberGuidedLogin(guidedBrief));
 $("composer").addEventListener("cancel", (event) => {
   if (shell.generating) event.preventDefault();
 });
@@ -2219,6 +2245,7 @@ window.addEventListener("pagehide", () => {
   if ($("composer").open) $("composer").close();
 });
 $("account-button").addEventListener("click", openAccount);
+$("account-signin").addEventListener("submit", () => rememberGuidedLogin(returnToComposer && guidedBrief));
 $("account-close").addEventListener("click", () => $("account").close());
 $("account").addEventListener("cancel", (event) => { if (modelKeyBusy) event.preventDefault(); });
 $("account").addEventListener("close", () => {
