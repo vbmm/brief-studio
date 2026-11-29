@@ -39,6 +39,9 @@ let scheduleBriefId = "";
 let manualVisit = 0;
 let manualBusy = false;
 let manualDraft = null;
+let manualExpiryTimer;
+let manualRestartMessage = "";
+const manualExpiryMessage = "Ce prompt a expiré. Tes réglages sont conservés. Prépare un nouveau prompt.";
 let guideVisit = 0;
 let guideCompletionStarted = false;
 let returnToComposer = false;
@@ -749,18 +752,24 @@ function openComposer() {
   closeGuide();
   const dialog = $("composer");
   if (dialog.open) return;
+  expireManualDraftIfNeeded();
   dialog.showModal();
-  void refreshComposer();
+  if (manualDraft) {
+    if (!manualBusy) {
+      const replyStep = manualDraft.replyStep || $("manual-reply").value;
+      $(replyStep ? "manual-reply" : "manual-prompt").focus();
+    }
+  } else if (!manualBusy) {
+    void refreshComposer(manualRestartMessage);
+  }
 }
 
 async function refreshComposer(message = "") {
   const attempt = ++shell.loadingModels;
   const dialog = $("composer");
   const requested = $("provider-picker").value;
-  const wasRecap = shell.marketRecap;
   shell.marketRecap = false;
   shell.composerModelsReady = false;
-  resetManualDraft();
   $("composer-model-retry").hidden = true;
   $("generator").hidden = true;
   $("composer-cancel-actions").hidden = false;
@@ -788,7 +797,7 @@ async function refreshComposer(message = "") {
       status("composer-intro", "Marché fermé. La synthèse reprend les dernières observations vérifiées et se prépare sans IA.");
       $("note-privacy").textContent = "La note reste dans la synthèse locale et son export.";
       composerControls();
-      status("composer-status", wasRecap ? message : "", wasRecap && message ? "error" : "info");
+      status("composer-status", message, message ? "error" : "info");
       $("generate-button").focus();
       return;
     }
@@ -834,11 +843,13 @@ async function selectComposerMode() {
 function composerControls() {
   const manual = isManualMode();
   const busy = shell.generating || manualBusy;
+  $("manual-settings-step").hidden = !manual;
   $("provider-picker").disabled = busy || shell.marketRecap;
   $("model-field").hidden = shell.marketRecap || manual;
   $("model-picker").disabled = busy || shell.marketRecap || manual || !shell.composerModelsReady;
   $("generate-button").disabled = busy || (!shell.marketRecap && !manual && !shell.composerModelsReady);
-  $("generate-button").textContent = shell.marketRecap ? "Générer la synthèse" : manual ? "Préparer le prompt" : "Générer";
+  const prepareLabel = manualRestartMessage ? "Préparer un nouveau prompt" : "Préparer le prompt";
+  $("generate-button").textContent = shell.marketRecap ? "Générer la synthèse" : manual ? prepareLabel : "Générer";
 }
 
 async function loadComposerModels() {
@@ -955,8 +966,9 @@ async function showSavedBrief(result) {
   setLibraryOpen(false);
   $("note").value = "";
   $("source-url").value = "";
-  $("composer").close();
-  focusBrief();
+  resetManualDraft();
+  if ($("composer").open) $("composer").close();
+  if (!document.querySelector("dialog[open]")) focusBrief();
   status("notice", result.document.marketClosed ? "Synthèse enregistrée." : "Brief enregistré.");
   try {
     await refreshArchive();
@@ -966,16 +978,22 @@ async function showSavedBrief(result) {
 }
 
 function manualControls() {
-  for (const id of ["note", "source-url", "gex-mode", "composer-close", "composer-manage",
-    "manual-back", "manual-close", "manual-copy", "manual-reply", "manual-import"]) $(id).disabled = manualBusy;
+  for (const id of ["note", "source-url", "gex-mode", "composer-manage",
+    "manual-back", "manual-copy", "manual-reply", "manual-import"]) $(id).disabled = manualBusy;
   $("manual-result").setAttribute("aria-busy", String(manualBusy));
+  const resumable = Boolean(manualBusy || manualDraft || manualRestartMessage);
+  $("new-button-symbol").hidden = resumable;
+  $("new-button-label").textContent = resumable ? "Reprendre le brief" : "Nouveau brief";
+  $("welcome-start").textContent = resumable ? "Reprendre le brief" : "Créer un brief";
   composerControls();
 }
 
-function resetManualDraft() {
+function resetManualDraft(message = "") {
   ++manualVisit;
+  clearTimeout(manualExpiryTimer);
   manualDraft = null;
   manualBusy = false;
+  manualRestartMessage = message;
   $("manual-result").hidden = true;
   $("manual-prompt").value = "";
   $("manual-reply").value = "";
@@ -984,9 +1002,27 @@ function resetManualDraft() {
   manualControls();
 }
 
+function restartManualDraft(message) {
+  resetManualDraft(message);
+  if ($("composer").open) void refreshComposer(message);
+}
+
+function expireManualDraftIfNeeded() {
+  if (!manualDraft || manualBusy || Date.now() < manualDraft.expiresAt) return false;
+  restartManualDraft(manualExpiryMessage);
+  return true;
+}
+
+function scheduleManualExpiry() {
+  const delay = Math.max(0, Math.min(manualDraft.expiresAt - Date.now(), 2_147_483_647));
+  manualExpiryTimer = setTimeout(() => {
+    if (!expireManualDraftIfNeeded() && manualDraft && !manualBusy) scheduleManualExpiry();
+  }, delay);
+}
+
 async function prepareManual(input) {
   const visit = ++manualVisit;
-  const current = () => $("composer").open && visit === manualVisit;
+  const current = () => visit === manualVisit;
   manualBusy = true;
   manualControls();
   status("composer-status", "Collecte des données et préparation du prompt…");
@@ -998,19 +1034,27 @@ async function prepareManual(input) {
         || typeof draft?.prompt !== "string" || !draft.prompt.trim() || !expiry) {
       throw new Error("Le prompt préparé ne peut pas être affiché.");
     }
-    manualDraft = { reference: draft.reference };
+    const expiresAt = Date.parse(draft.expiresAt);
+    if (expiresAt <= Date.now()) {
+      restartManualDraft(manualExpiryMessage);
+      return;
+    }
+    manualRestartMessage = "";
+    manualDraft = { reference: draft.reference, expiresAt, replyStep: false };
+    scheduleManualExpiry();
     $("manual-prompt").value = draft.prompt;
     $("manual-expiry").textContent = `Valable jusqu’au ${expiry}. Prépare un nouveau prompt si les observations ont expiré.`;
     $("generator").hidden = true;
     $("manual-result").hidden = false;
     status("composer-status");
-    $("manual-prompt").focus();
+    if ($("composer").open) $("manual-prompt").focus();
   } catch (error) {
     if (!current()) return;
     if (error?.status === 409) {
-      await refreshComposer(errorMessage(error));
+      restartManualDraft(errorMessage(error));
       return;
     }
+    if (!$("composer").open) manualRestartMessage = errorMessage(error);
     status("composer-status", errorMessage(error), "error");
     if (input.gexMode === "with" && error?.status === 422) {
       $("composer-options").open = true;
@@ -1019,18 +1063,25 @@ async function prepareManual(input) {
   } finally {
     if (current()) {
       manualBusy = false;
-      manualControls();
+      if (!expireManualDraftIfNeeded()) manualControls();
     }
   }
 }
 
+function focusManualReplyOnResume() {
+  if (manualDraft) manualDraft.replyStep = true;
+}
+
 async function copyManualPrompt() {
-  if (!manualDraft || manualBusy) return;
+  if (!manualDraft || manualBusy || expireManualDraftIfNeeded()) return;
   const visit = manualVisit;
   const prompt = $("manual-prompt");
   try {
     await navigator.clipboard.writeText(prompt.value);
-    if (visit === manualVisit) status("manual-copy-status", "Prompt copié.");
+    if (visit === manualVisit) {
+      focusManualReplyOnResume();
+      status("manual-copy-status", "Prompt copié.");
+    }
   } catch {
     if (visit !== manualVisit || !$("composer").open) return;
     prompt.focus();
@@ -1041,14 +1092,14 @@ async function copyManualPrompt() {
 
 async function finishManual(event) {
   event.preventDefault();
-  if (manualBusy || !manualDraft) return;
+  if (manualBusy || !manualDraft || expireManualDraftIfNeeded()) return;
   const reply = $("manual-reply").value.trim();
   if (!reply || textBytes.encode(reply).length > 4096) {
     status("composer-status", "Colle la réponse JSON seule, dans la limite de 4 Ko.", "error");
     return;
   }
   const visit = ++manualVisit;
-  const current = () => $("composer").open && visit === manualVisit;
+  const current = () => visit === manualVisit;
   let retry = false;
   manualBusy = true;
   manualControls();
@@ -1059,7 +1110,7 @@ async function finishManual(event) {
   } catch (error) {
     if (!current()) return;
     if (error?.status === 410) {
-      await refreshComposer(errorMessage(error));
+      restartManualDraft(manualExpiryMessage);
     } else {
       status("composer-status", error?.status === 422 ? "La réponse est invalide. Colle la réponse JSON seule, puis réessaie." : errorMessage(error), "error");
       retry = true;
@@ -1067,8 +1118,10 @@ async function finishManual(event) {
   } finally {
     if (current()) {
       manualBusy = false;
-      manualControls();
-      if (retry) $("manual-reply").focus();
+      if (!expireManualDraftIfNeeded()) {
+        manualControls();
+        if (retry && $("composer").open) $("manual-reply").focus();
+      }
     }
   }
 }
@@ -1892,19 +1945,20 @@ $("new-button").addEventListener("click", openComposer);
 $("composer-dismiss").addEventListener("click", () => $("composer").close());
 $("composer-close").addEventListener("click", () => $("composer").close());
 $("composer").addEventListener("cancel", (event) => {
-  if (shell.generating || manualBusy) event.preventDefault();
+  if (shell.generating) event.preventDefault();
 });
 $("composer").addEventListener("close", () => {
-  if (!$("composer").open) {
-    ++shell.loadingModels;
-    resetManualDraft();
-  }
+  if (!$("composer").open) ++shell.loadingModels;
 });
 $("generator").addEventListener("submit", (event) => { void generate(event); });
 $("generator").addEventListener("invalid", (event) => {
   if ($("composer-options").contains(event.target)) $("composer-options").open = true;
 }, true);
-$("provider-picker").addEventListener("change", () => { void selectComposerMode(); });
+$("provider-picker").addEventListener("change", () => {
+  manualRestartMessage = "";
+  manualControls();
+  void selectComposerMode();
+});
 $("composer-model-retry").addEventListener("click", () => {
   if ($("generator").hidden) void refreshComposer();
   else void loadComposerModels();
@@ -1917,8 +1971,23 @@ $("composer-manage").addEventListener("click", () => {
 });
 $("manual-result").addEventListener("submit", (event) => { void finishManual(event); });
 $("manual-copy").addEventListener("click", () => { void copyManualPrompt(); });
-$("manual-back").addEventListener("click", () => { void refreshComposer(); });
+$("manual-reply").addEventListener("focus", focusManualReplyOnResume);
+$("manual-result").addEventListener("click", (event) => {
+  if (event.target.closest(".manual-actions a")) focusManualReplyOnResume();
+});
+$("manual-back").addEventListener("click", () => {
+  if (!manualBusy) restartManualDraft("Tes réglages sont conservés. Prépare un nouveau prompt.");
+});
 $("manual-close").addEventListener("click", () => $("composer").close());
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") expireManualDraftIfNeeded();
+});
+window.addEventListener("pagehide", () => {
+  resetManualDraft();
+  $("note").value = "";
+  $("source-url").value = "";
+  if ($("composer").open) $("composer").close();
+});
 $("account-button").addEventListener("click", openAccount);
 $("account-close").addEventListener("click", () => $("account").close());
 $("account").addEventListener("cancel", (event) => { if (modelKeyBusy) event.preventDefault(); });

@@ -22,7 +22,7 @@
           <button class="button bar-account" id="schedule-button" type="button" disabled>Planification</button>
           <button class="button bar-account" id="account-button" type="button" disabled>Connexions IA</button>
         </div>
-        <button class="button new-button" id="new-button" type="button" disabled><span aria-hidden="true">+</span> Nouveau brief</button>
+        <button class="button new-button" id="new-button" type="button" disabled><span id="new-button-symbol" aria-hidden="true">+</span> <span id="new-button-label">Nouveau brief</span></button>
       </div>
     </div>
   </header>
@@ -199,7 +199,8 @@
       <form method="post" action="/auth/start" id="composer-signin" hidden>
         <button class="button button-primary" id="composer-connect" type="submit">Continuer avec ChatGPT</button>
       </form>
-      <form id="generator" novalidate hidden>
+      <form id="generator" autocomplete="off" novalidate hidden>
+        <p class="manual-step" id="manual-settings-step" hidden>1. Préparer le prompt</p>
         <div class="field" id="provider-field">
           <label for="provider-picker">Mode de rédaction</label>
           <select id="provider-picker" name="provider" required></select>
@@ -238,6 +239,7 @@
         </div>
       </form>
       <form id="manual-result" autocomplete="off" hidden>
+        <h3 class="manual-step">2. Envoyer le prompt à Claude ou Gemini</h3>
         <p class="fine-print">Vérifie le prompt avant de le coller dans le chat. Il contient les observations, ta note et les extraits retenus des sources actives. Ta note figure aussi dans le brief enregistré et son export HTML.</p>
         <div class="field">
           <label for="manual-prompt">Prompt préparé</label>
@@ -250,12 +252,14 @@
         </div>
         <p id="manual-copy-status" class="fine-print" role="status" hidden></p>
         <p id="manual-expiry" class="fine-print"></p>
+        <h3 class="manual-step">3. Coller le JSON et enregistrer</h3>
         <div class="field">
           <label for="manual-reply">Réponse JSON</label>
           <textarea class="manual-code" id="manual-reply" rows="5" maxlength="4096" placeholder="Colle ici la réponse du chat" spellcheck="false" required></textarea>
         </div>
+        <p class="fine-print" id="manual-draft-scope">Le brouillon reste dans cet onglet jusqu’à expiration, actualisation ou fermeture. Remplacer le prompt efface la réponse collée.</p>
         <div class="form-actions">
-          <button class="button button-secondary composer-manage" id="manual-back" type="button">Retour</button>
+          <button class="button button-secondary composer-manage" id="manual-back" type="button" aria-describedby="manual-draft-scope">Remplacer le prompt</button>
           <button class="button button-secondary" id="manual-close" type="button">Fermer</button>
           <button class="button button-primary" id="manual-import" type="submit">Enregistrer le brief</button>
         </div>

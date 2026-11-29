@@ -90,7 +90,7 @@ button:disabled { opacity: .55; cursor: not-allowed; }
 .bar-account:not(:disabled):hover { color: var(--ink); background: var(--rail); }
 .new-button, .button-primary { background: var(--accent); color: var(--action-text); }
 .new-button:not(:disabled):hover, .button-primary:not(:disabled):hover { background: var(--accent-hover); }
-.new-button span { font-size: 1.16em; }
+#new-button-symbol { font-size: 1.16em; }
 .button-secondary { background: transparent; border-color: var(--rule); color: var(--ink); }
 .button-secondary:not(:disabled):hover { background: var(--rail); }
 
@@ -231,6 +231,7 @@ dialog p { margin: 0 0 .86rem; }
 .fine-print { color: var(--muted); font-size: .83rem; }
 .form-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .76rem; gap: .55rem; }
 .composer-manage { margin-inline-end: auto; }
+.manual-step { margin: .65rem 0 .4rem; color: var(--accent); font-size: .88rem; font-weight: 680; }
 .manual-code { font: .84rem/1.5 var(--mono); }
 .manual-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem 1rem; margin: -.2rem 0 .65rem; font-size: .85rem; }
 .configuration { border: 1px solid var(--line); border-radius: 3px; margin: .7rem 0; background: var(--surface); }
