@@ -130,6 +130,124 @@ func TestWindowsPackagedUpdate(t *testing.T) {
 	})
 }
 
+func TestWindowsLiveStableUpdate(t *testing.T) {
+	if os.Getenv("BRIEF_LIVE_UPDATE") != "1" {
+		t.Skip("requires the live stable GitHub releases")
+	}
+	const sourceVersion = "0.5.1"
+	const targetVersion = "0.5.2"
+	const targetTag = "v" + targetVersion
+	target := nativeUpdateTarget()
+	archive := readWindowsPublicReleaseZIP(t, target, "v"+sourceVersion)
+	launcher := extractWindowsReleaseLauncher(t, archive, sourceVersion, target)
+	appData, profile, updateDir := windowsReleaseProfile(t, target)
+
+	original := startWindowsReleaseAppWithNetwork(t, launcher, appData, profile, sourceVersion, true)
+	original.api(t, http.MethodPost, "/api/onboarding", struct{}{}, http.StatusNoContent, nil)
+	library, err := openLibrary(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	brief := engine.Sample()
+	briefID, err := library.save(brief)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var update updateState
+	deadline := time.Now().Add(140 * time.Second)
+	for time.Now().Before(deadline) {
+		original.api(t, http.MethodGet, "/api/update", nil, http.StatusOK, &update)
+		if !update.Supported || !update.Automatic {
+			t.Fatal("automatic updates are disabled on the fresh Windows profile")
+		}
+		if update.Status == "ready" {
+			break
+		}
+		if update.Status == "error" || update.Status == "current" || update.Status == "available" {
+			t.Fatalf("automatic updater reported %s for %q: %s", update.Status, update.Tag, update.Message)
+		}
+		time.Sleep(time.Second)
+	}
+	if update.Status != "ready" || update.Tag != targetTag {
+		t.Fatalf("automatic updater did not stage %s: %s for %q", targetTag, update.Status, update.Tag)
+	}
+	pending := readUpdatePayload(updateDir, "pending")
+	if pending.Tag != targetTag {
+		t.Fatalf("unexpected pending manifest: %q", pending.Tag)
+	}
+	if _, err := checkedUpdatePayload(updateDir, target, pending); err != nil {
+		t.Fatalf("cannot verify downloaded executable: %v", err)
+	}
+	t.Logf("Windows %s automatically staged %s from GitHub", target.architecture, targetTag)
+	original.stop()
+
+	updated := startWindowsReleaseAppWithNetwork(t, launcher, appData, profile, targetVersion, true)
+	if active := readUpdatePayload(updateDir, "active"); active != pending {
+		t.Fatal("the original launcher did not promote the downloaded executable")
+	}
+	if readUpdatePayload(updateDir, "pending").valid() {
+		t.Fatal("pending state remained after activation")
+	}
+	var state struct {
+		OnboardingComplete bool `json:"onboardingComplete"`
+	}
+	updated.api(t, http.MethodGet, "/api/state", nil, http.StatusOK, &state)
+	if !state.OnboardingComplete {
+		t.Fatal("the update lost the prior profile's settings")
+	}
+	var preserved engine.Document
+	updated.api(t, http.MethodGet, "/api/briefs/"+briefID, nil, http.StatusOK, &preserved)
+	if preserved.Schema != brief.Schema || preserved.Title != brief.Title || preserved.Text != brief.Text {
+		t.Fatal("the update changed the saved brief")
+	}
+	page, err := updated.client.Get(updated.base + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer page.Body.Close()
+	html, err := io.ReadAll(io.LimitReader(page.Body, 1<<20))
+	if err != nil || page.StatusCode != http.StatusOK ||
+		!bytes.Contains(html, []byte(`href="https://github.com/vbmm/brief-studio/issues/new"`)) ||
+		!bytes.Contains(html, []byte(`>Feedback</a>`)) {
+		t.Fatal("the updated app did not serve its Feedback link")
+	}
+	t.Logf("The original launcher started %s with Feedback, the saved settings and the original brief", targetTag)
+}
+
+func readWindowsPublicReleaseZIP(t *testing.T, target updateTarget, tag string) []byte {
+	t.Helper()
+	client := &http.Client{Timeout: 40 * time.Second, CheckRedirect: checkUpdateRedirect}
+	const releaseTagAPI = "https://api.github.com/repos/vbmm/brief-studio/releases/tags/"
+	metadataResponse, err := client.Get(releaseTagAPI + tag)
+	if err != nil {
+		t.Fatalf("could not read stable GitHub release metadata for %s", tag)
+	}
+	defer metadataResponse.Body.Close()
+	var metadata githubRelease
+	if metadataResponse.StatusCode != http.StatusOK ||
+		json.NewDecoder(io.LimitReader(metadataResponse.Body, 2<<20)).Decode(&metadata) != nil ||
+		metadata.Tag != tag || metadata.Draft || metadata.Prerelease {
+		t.Fatalf("expected public stable metadata for %s, HTTP %d", tag, metadataResponse.StatusCode)
+	}
+	asset, ok := metadata.updateAsset(target)
+	if !ok {
+		t.Fatalf("no SHA-256-verified %s asset for %s", target.architecture, tag)
+	}
+	response, err := client.Get(releaseDownloads + tag + "/" + asset.Name)
+	if err != nil {
+		t.Fatalf("could not download public release asset %s", asset.Name)
+	}
+	defer response.Body.Close()
+	archive, err := io.ReadAll(io.LimitReader(response.Body, asset.Size+1))
+	if err != nil || response.StatusCode != http.StatusOK || int64(len(archive)) != asset.Size ||
+		fmt.Sprintf("sha256:%x", sha256.Sum256(archive)) != asset.Digest {
+		t.Fatalf("public asset %s did not match GitHub metadata, HTTP %d", asset.Name, response.StatusCode)
+	}
+	t.Logf("Verified public %s against GitHub SHA-256", asset.Name)
+	return archive
+}
+
 func readWindowsUpdateZIP(t *testing.T, path string, target updateTarget) ([]byte, string) {
 	t.Helper()
 	name := filepath.Base(path)
@@ -249,10 +367,18 @@ type windowsReleaseApp struct {
 
 func startWindowsReleaseApp(t *testing.T, launcher, appData, profile, wantVersion string) *windowsReleaseApp {
 	t.Helper()
+	return startWindowsReleaseAppWithNetwork(t, launcher, appData, profile, wantVersion, false)
+}
+
+func startWindowsReleaseAppWithNetwork(t *testing.T, launcher, appData, profile, wantVersion string, allowNetwork bool) *windowsReleaseApp {
+	t.Helper()
 	cmd := exec.Command(launcher, "--no-browser")
-	// Keep the packaged process isolated, including its periodic GitHub check.
-	proxy := "http://127.0.0.1:1"
-	cmd.Env = append(os.Environ(), "LOCALAPPDATA="+appData, "HTTP_PROXY="+proxy, "HTTPS_PROXY="+proxy, "NO_PROXY=127.0.0.1")
+	cmd.Env = append(os.Environ(), "LOCALAPPDATA="+appData)
+	if !allowNetwork {
+		// Keep fixture runs isolated, including their periodic GitHub check.
+		proxy := "http://127.0.0.1:1"
+		cmd.Env = append(cmd.Env, "HTTP_PROXY="+proxy, "HTTPS_PROXY="+proxy, "NO_PROXY=127.0.0.1")
+	}
 	boot := &windowsReleaseBootOutput{ready: make(chan []string, 1)}
 	cmd.Stdout = boot
 	var stderr bytes.Buffer

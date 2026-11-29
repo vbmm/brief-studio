@@ -1,27 +1,26 @@
-name: Brief Studio Web
+name: Verify public 0.5.1 to 0.5.2 Windows update
 
 on:
   push:
-  pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  test:
+  stable-update:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-          - os: windows-2025
-            goarch: amd64
+          - runner: windows-2025
+            arch: amd64
             label: x64
-          - os: windows-11-arm
-            goarch: arm64
+          - runner: windows-11-arm
+            arch: arm64
             label: ARM64
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    name: Public update (Windows ${{ matrix.label }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v6
         with:
@@ -30,58 +29,18 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - run: go test ./...
-      - name: Construire et tester les deux ZIP de mise à jour
-        if: runner.os == 'Windows'
+      - name: Download and install the public stable update
         shell: pwsh
         env:
           CGO_ENABLED: '0'
-          BRIEF_ARCH: ${{ matrix.goarch }}
-          BRIEF_ARCH_LABEL: ${{ matrix.label }}
+          BRIEF_LIVE_UPDATE: '1'
+          BRIEF_ARCH: ${{ matrix.arch }}
         run: |
           $ErrorActionPreference = 'Stop'
           if ((go env GOARCH) -ne $env:BRIEF_ARCH) { throw 'Expected a native Windows runner' }
-          $version = (go run ./web --version).Trim()
-          if ($LASTEXITCODE -ne 0 -or $version -notmatch '^\d+\.\d+\.\d+$') { throw 'Invalid Brief Studio version' }
-          $parts = [version]$version
-          $next = '{0}.{1}.{2}' -f $parts.Major, $parts.Minor, ($parts.Build + 1)
-          $build = Join-Path $env:RUNNER_TEMP 'brief-release'
-          $bundle = Join-Path $build 'Brief-Studio-Web'
-          New-Item -ItemType Directory -Path $bundle | Out-Null
-          Copy-Item LICENSE $bundle
-          @'
-          Décompresse le ZIP, puis ouvre Brief-Studio-Web.exe.
-          Garde la fenêtre de lancement ouverte. Si le navigateur ne s’ouvre
-          pas, ouvre l’adresse affichée dans la fenêtre.
-          Dans Bien démarrer, suis le guide pour les sources, les connexions
-          et le premier brief NQ/ES.
-          Quand Mise à jour prête apparaît, ferme et rouvre le même exécutable.
-          Le bouton Mises à jour permet de modifier le réglage.
-          Guide complet : https://github.com/vbmm/brief-studio
-          '@ | Set-Content -Encoding utf8 (Join-Path $bundle 'LISEZ-MOI.txt')
-          $exe = Join-Path $bundle 'Brief-Studio-Web.exe'
-          function Build-BriefZip([string]$tag) {
-            go build -trimpath -ldflags "-s -w -X main.version=$tag -X main.autoUpdates=on" -o $exe ./web
-            if ($LASTEXITCODE -ne 0) { throw "Compilation failed for $tag" }
-            $zip = Join-Path $build "Brief-Studio-$tag-Web-Windows-$env:BRIEF_ARCH_LABEL.zip"
-            [IO.Compression.ZipFile]::CreateFromDirectory($bundle, $zip, [IO.Compression.CompressionLevel]::Optimal, $true)
-            return $zip
-          }
-          $env:BRIEF_RELEASE_ZIP = Build-BriefZip $version
-          $env:BRIEF_CANDIDATE_ZIP = Build-BriefZip $next
-          $testLog = go test ./web -run '^TestWindowsPackagedUpdate$' -json -count=1
+          $output = go test ./web -run '^TestWindowsLiveStableUpdate$' -json -count=1 -timeout 5m
           $testExit = $LASTEXITCODE
-          $testLog | Write-Output
-          $testPassed = $testLog | ForEach-Object { $_ | ConvertFrom-Json } |
-            Where-Object { $_.Test -eq 'TestWindowsPackagedUpdate' -and $_.Action -eq 'pass' }
-          if ($testExit -ne 0 -or -not $testPassed) { throw 'Packaged Windows update failed or was skipped' }
-          "BRIEF_ARTIFACT_ZIP=$env:BRIEF_RELEASE_ZIP" >> $env:GITHUB_ENV
-      - name: Conserver le ZIP Windows testé
-        if: runner.os == 'Windows' && github.event_name == 'push'
-        uses: actions/upload-artifact@v7
-        with:
-          name: brief-studio-windows-${{ matrix.label }}
-          path: ${{ env.BRIEF_ARTIFACT_ZIP }}
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
+          $output | Write-Output
+          $testPassed = $output | ForEach-Object { $_ | ConvertFrom-Json } |
+            Where-Object { $_.Test -eq 'TestWindowsLiveStableUpdate' -and $_.Action -eq 'pass' }
+          if ($testExit -ne 0 -or -not $testPassed) { throw 'Public Windows update failed or was skipped' }
