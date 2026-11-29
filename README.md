@@ -32,7 +32,7 @@ Brief Studio vérifie l’accès au catalogue du fournisseur avant d’enregistr
 2. Relis le prompt. Si tu as saisi une note ou activé des sources personnelles, des extraits et niveaux retenus peuvent y figurer. Copie le prompt dans une nouvelle conversation sur Claude ou Gemini.
 3. Copie la réponse JSON du chat et colle-la dans Brief Studio. L’app vérifie la référence du prompt et les champs NQ/ES, puis compose le brief et l’ajoute à la bibliothèque avec l’export HTML habituel.
 
-Utilise la réponse avant l’expiration indiquée. Si les cotations ont vieilli ou que la séance a fermé, prépare à nouveau le prompt ou génère la synthèse de marché fermé. Ce mode demande un aller-retour dans le chat. La planification utilise une connexion ChatGPT ou une clé API. [Skills dans Claude](https://support.claude.com/en/articles/12512180-use-skills-in-claude) · [Gems dans Gemini](https://support.google.com/gemini/answer/15146780)
+Garde l’onglet Brief Studio ouvert pendant l’aller-retour dans le chat. Si tu fermes le composeur, **Reprendre le brief** retrouve le prompt et la réponse déjà saisie dans cet onglet, jusqu’à l’expiration indiquée. Après expiration, prépare un prompt avec de nouvelles observations. Si la séance a fermé, choisis la synthèse de marché fermé. La planification utilise une connexion ChatGPT ou une clé API. [Skills dans Claude](https://support.claude.com/en/articles/12512180-use-skills-in-claude) · [Gems dans Gemini](https://support.google.com/gemini/answer/15146780)
 
 ### Planifier un brief
 
@@ -41,6 +41,8 @@ Ouvre **Planification** après avoir configuré ton fournisseur. Choisis l’heu
 Laisse le lanceur ouvert et l’ordinateur éveillé à l’heure choisie. Le navigateur peut être fermé. Le dernier résultat et le prochain départ sont affichés dans **Planification**. Les briefs sont enregistrés dans la bibliothèque de l’app. Les créneaux passés de plus de cinq minutes sont ignorés. Le modèle doit rester disponible sur ton compte.
 
 ### Contexte du brief et historique
+
+**L’essentiel** regroupe en tête de la gazette les repères datés de NQ et ES et les échéances du calendrier disponibles. **Lire le brief complet** donne accès à l’analyse et aux sources.
 
 Le brief de base recueille les cotations différées et les dernières séances RTH achevées pour NQ et ES, les communiqués de la Fed et le calendrier économique US des 14 prochains jours à New York. Il ajoute les dernières observations datées disponibles pour le VIX, le dollar, le rendement US à 10 ans, le pétrole et l’or. Quand le BLS publie des données récentes dont l’heure et la période sont vérifiables, le brief affiche les chiffres mensuels d’inflation et d’emploi. Le calendrier garde son rôle de rappel d’horaire. [BLS calendrier](https://www.bls.gov/help/hlpiCAL.htm) · [BLS inflation](https://www.bls.gov/news.release/cpi.nr0.htm) · [BLS emploi](https://www.bls.gov/news.release/empsit.nr0.htm) · [Fed](https://www.federalreserve.gov/newsevents/calendar.htm)
 
