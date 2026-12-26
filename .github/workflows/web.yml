@@ -31,7 +31,8 @@ jobs:
           go-version-file: go.mod
           # Aucune dépendance, donc pas de go.sum : ce cache garde la bibliothèque standard déjà compilée.
           cache-dependency-path: go.mod
-      - run: go test ./...
+      # -count=1 : le cache garde la compilation, jamais un résultat de test.
+      - run: go test -count=1 ./...
       - name: Construire et tester les deux ZIP de mise à jour
         if: runner.os == 'Windows'
         shell: pwsh
