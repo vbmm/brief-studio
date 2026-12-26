@@ -29,7 +29,8 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-          cache: false
+          # Aucune dépendance, donc pas de go.sum : ce cache garde la bibliothèque standard déjà compilée.
+          cache-dependency-path: go.mod
       - run: go test ./...
       - name: Construire et tester les deux ZIP de mise à jour
         if: runner.os == 'Windows'
